@@ -1,16 +1,21 @@
 package io.ethers.abi.eip712
 
+import io.ethers.abi.AbiType
+import io.ethers.abi.AllTypes
+import io.ethers.abi.ContractStruct
 import io.ethers.abi.Inbox
 import io.ethers.abi.Mail
 import io.ethers.abi.Person
 import io.ethers.core.Kotlinx
 import io.ethers.core.types.Address
+import io.ethers.core.types.Bytes
 import io.ethers.core.types.Hash
 import io.github.artificialpb.bignum.BigInteger
 import io.github.artificialpb.bignum.bigIntegerOf
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -410,4 +415,93 @@ class EIP712TypedDataTest : FunSpec({
             Kotlinx.DEFAULT.decodeFromString<EIP712TypedData>(json) shouldBe typeData
         }
     }
-})
+
+    context("hashing typed data created from a struct") {
+        val domain = EIP712Domain("AllTypes", "1", bigIntegerOf(1), Address("0x00000000006c3852cbEf3e08E8dF289169EdE581"))
+
+        test("struct and map-based hashes match, for every field kind") {
+            val typedData = EIP712TypedData.from(ALL_TYPES, domain)
+
+            // copy() drops the source struct, and JSON decoding has only the map, so both hash the map
+            val fromMap = typedData.copy()
+            val fromJson = Kotlinx.DEFAULT.decodeFromString<EIP712TypedData>(Kotlinx.DEFAULT.encodeToString(typedData))
+
+            Hash(typedData.signatureHash()) shouldBe Hash(ALL_TYPES_SIGNATURE_HASH)
+            Hash(fromMap.signatureHash()) shouldBe Hash(ALL_TYPES_SIGNATURE_HASH)
+            Hash(fromJson.signatureHash()) shouldBe Hash(ALL_TYPES_SIGNATURE_HASH)
+
+            Hash(EIP712Codec.hashStruct(typedData)) shouldBe Hash(EIP712Codec.hashStruct(ALL_TYPES))
+            Hash(EIP712Codec.hashStruct(fromMap)) shouldBe Hash(EIP712Codec.hashStruct(ALL_TYPES))
+        }
+
+        test("copy with a different message hashes the new message, not the source struct") {
+            val other = ALL_TYPES.copy(text = "other")
+            val typedData = EIP712TypedData.from(ALL_TYPES, domain)
+            val copy = typedData.copy(message = other.toEIP712Message())
+
+            Hash(copy.signatureHash()) shouldBe Hash(EIP712TypedData.from(other, domain).signatureHash())
+            Hash(copy.signatureHash()) shouldNotBe Hash(typedData.signatureHash())
+        }
+
+        test("signing doesn't build the message, and reading it builds it once") {
+            class CountingPerson(val person: Person) : ContractStruct {
+                var messageBuilds = 0
+                override val tuple: List<Any> get() = person.tuple
+                override val abiType: AbiType.Struct<*> get() = Person.abi
+
+                override fun toEIP712Message(): Map<String, Any> {
+                    messageBuilds++
+                    return super.toEIP712Message()
+                }
+            }
+
+            val struct = CountingPerson(Person("Alice", Address.ZERO))
+            val typedData = EIP712TypedData.from(struct, domain)
+
+            Hash(typedData.signatureHash()) shouldBe Hash(EIP712TypedData.from(struct.person, domain).signatureHash())
+            Hash(EIP712Codec.hashStruct(typedData)) shouldBe Hash(EIP712Codec.hashStruct(struct.person))
+            struct.messageBuilds shouldBe 0
+
+            typedData.message shouldBe struct.person.toEIP712Message()
+            typedData.message["name"] shouldBe "Alice"
+            struct.messageBuilds shouldBe 1
+        }
+
+        test("message equals the struct's EIP-712 message") {
+            val typedData = EIP712TypedData.from(ALL_TYPES, domain)
+            val expected = EIP712TypedData(typedData.primaryType, typedData.types, ALL_TYPES.toEIP712Message(), domain)
+
+            typedData.message shouldBe ALL_TYPES.toEIP712Message()
+            typedData.message.size shouldBe ALL_TYPES.tuple.size
+            typedData.message["text"] shouldBe "hello"
+            typedData.message.containsKey("missing") shouldBe false
+            typedData shouldBe expected
+            expected shouldBe typedData
+            typedData.hashCode() shouldBe expected.hashCode()
+        }
+    }
+}) {
+    companion object {
+        private val ALL_TYPES = AllTypes(
+            u8 = bigIntegerOf(255),
+            u256 = BigInteger("115792089237316195423570985008687907853269984665640564039457584007913129639935"),
+            i8 = bigIntegerOf(-128),
+            i256 = BigInteger("-57896044618658097711785492504343953926634992332820282019728792003956564819968"),
+            flag = true,
+            wallet = Address("0x6225Dd7302a5aA91116A057a03722A2B12b87337"),
+            data = Bytes("0xdeadbeef"),
+            hash = Bytes("0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000"),
+            text = "hello",
+            numbers = listOf(bigIntegerOf(0), bigIntegerOf(1), BigInteger("1000000000000000000")),
+            hashes = listOf(
+                Bytes("0x0000000000000000000000000000000000000000000000000000000000000001"),
+                Bytes("0x0000000000000000000000000000000000000000000000000000000000000002"),
+            ),
+            owner = Person("Alice", Address("0x1111111111111111111111111111111111111111")),
+            people = listOf(Person("Bob", Address.ZERO), Person("Carol", Address("0x2222222222222222222222222222222222222222"))),
+        )
+
+        // computed with the implementation before the struct-based fast path and map-based hasher
+        private const val ALL_TYPES_SIGNATURE_HASH = "0x100b801a3128ff643d1c095fc87f4c2d7d4fc0757401cf6d49099053c0270632"
+    }
+}

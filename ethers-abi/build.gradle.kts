@@ -30,6 +30,7 @@ kotlin {
                 api(project(":ethers-signers"))
                 api(libs.bignumkt)
                 implementation(libs.ditchoom.buffer)
+                implementation(libs.kotlincrypto.hash.sha3)
                 implementation(libs.kotlinx.atomicfu)
             }
         }

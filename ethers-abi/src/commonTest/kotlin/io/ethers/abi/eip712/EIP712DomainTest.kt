@@ -1,5 +1,6 @@
 package io.ethers.abi.eip712
 
+import io.ethers.abi.AbiCodec
 import io.ethers.abi.AbiType
 import io.ethers.core.Kotlinx
 import io.ethers.core.types.Address
@@ -11,6 +12,8 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -204,6 +207,44 @@ class EIP712DomainTest : FunSpec({
             // Verify roundtrip
             val deserialized = Kotlinx.DEFAULT.decodeFromString<EIP712Domain>(json)
             deserialized shouldBe domain
+        }
+    }
+
+    context("struct type and separator caching") {
+        test("domains with the same fields share the struct type") {
+            val a = EIP712Domain(name = "A", chainId = bigIntegerOf(1))
+            val b = EIP712Domain(name = "B", chainId = bigIntegerOf(2))
+            val c = EIP712Domain(name = "A", version = "1")
+
+            a.abiType shouldBeSameInstanceAs b.abiType
+            a.abiType shouldNotBe c.abiType
+            a.abiType.eip712RootType shouldBe "EIP712Domain(string name,uint256 chainId)"
+            c.abiType.eip712RootType shouldBe "EIP712Domain(string name,string version)"
+            Hash(a.separator) shouldNotBe Hash(b.separator)
+        }
+
+        test("shared struct type decodes each field combination") {
+            val salt = Bytes("0x0000000000000000000000000000000000000000000000000000000000000001")
+            val domains = listOf(
+                EIP712Domain(name = "A"),
+                EIP712Domain(version = "1", verifyingContract = Address.ZERO),
+                EIP712Domain(chainId = bigIntegerOf(5), salt = salt),
+                EIP712Domain("A", "1", bigIntegerOf(1), Address("0x00000000006c3852cbEf3e08E8dF289169EdE581"), salt),
+            )
+
+            for (domain in domains) {
+                val encoded = AbiCodec.encode(domain.abiType, domain)
+                AbiCodec.decode(domain.abiType, encoded) shouldBe domain
+            }
+        }
+
+        test("separator is cached and matches the struct hash") {
+            val domain = EIP712Domain("Seaport", "1.1", bigIntegerOf(1), Address("0x00000000006c3852cbEf3e08E8dF289169EdE581"))
+
+            domain.separator shouldBeSameInstanceAs domain.separator
+            Hash(domain.separator) shouldBe Hash(EIP712Codec.hashStruct(domain))
+            Hash(EIP712Domain("Seaport", "1.1", bigIntegerOf(1), Address("0x00000000006c3852cbEf3e08E8dF289169EdE581")).separator) shouldBe
+                Hash("0xb50c8913581289bd2e066aeef89fceb9615d490d673131fd1a7047436706834e")
         }
     }
 })

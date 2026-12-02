@@ -2,6 +2,7 @@ package io.ethers.abi.eip712
 
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
+import com.ditchoom.buffer.PlatformBuffer
 import io.ethers.abi.AbiCodec
 import io.ethers.abi.AbiType
 import io.ethers.abi.ContractStruct
@@ -9,6 +10,7 @@ import io.ethers.core.types.Address
 import io.ethers.core.types.Bytes
 import io.ethers.crypto.Hashing
 import io.github.artificialpb.bignum.BigInteger
+import org.kotlincrypto.hash.sha3.Keccak256
 import kotlin.jvm.JvmOverloads
 
 object EIP712Codec {
@@ -56,11 +58,13 @@ object EIP712Codec {
      * into the EIP712 types format required for typed data signing. It recursively processes
      * nested structs and arrays to build a complete type map.
      *
+     * The map is cached on the struct type, see [AbiType.Struct.eip712TypeMap].
+     *
      * @param struct The ContractStruct to convert
      * @return Map where keys are struct type names and values are lists of field definitions
      */
     fun toTypeMap(struct: ContractStruct): Map<String, List<EIP712Field>> {
-        return toTypeMap(struct.abiType)
+        return struct.abiType.eip712TypeMap
     }
 
     /**
@@ -205,16 +209,31 @@ object EIP712Codec {
         types: Map<String, List<EIP712Field>>,
         builder: StringBuilder = StringBuilder(),
     ): String {
-        val components = collectComponents(primaryType, types)
+        return encodeType(primaryType, types, builder, HashMap())
+    }
 
-        // Build the primary type string first
-        val primaryFields = types[primaryType]
-            ?: throw IllegalArgumentException("Primary type '$primaryType' not found in types map")
-
-        val primaryEip712Type = encodeRootType(primaryType, primaryFields)
+    /**
+     * [encodeType], caching each type's root type string in [rootTypes] by type name, so it's built once even when
+     * the type is referenced from several places, or when encoding several types with the same cache.
+     * */
+    private fun encodeType(
+        primaryType: String,
+        types: Map<String, List<EIP712Field>>,
+        builder: StringBuilder,
+        rootTypes: MutableMap<String, String>,
+    ): String {
+        // throws if the primary type or any referenced type is missing, so the primary root type is now cached
+        val components = collectComponents(primaryType, types, rootTypes)
+        val primaryEip712Type = rootTypes.getValue(primaryType)
 
         // remove the root type so it's always first
         components.remove(primaryEip712Type)
+
+        var length = builder.length + primaryEip712Type.length
+        for (component in components) {
+            length += component.length
+        }
+        builder.ensureCapacity(length)
 
         builder.append(primaryEip712Type)
 
@@ -253,22 +272,41 @@ object EIP712Codec {
      * @return 32-byte keccak256 hash of the struct
      */
     fun hashStruct(abi: AbiType.Struct<*>, tuple: List<Any>): ByteArray {
+        val ret = ByteArray(AbiCodec.WORD_SIZE_BYTES)
+        hashStructInto(Keccak256(), abi, tuple, ret, 0)
+        return ret
+    }
+
+    /**
+     * Hash the struct into [dest] at [destOffset].
+     *
+     * A single [keccak] instance is reused for every hash in the struct tree. It is safe to share, because each use
+     * is a complete update + digest with no nested hashing in between: nested values are hashed while the parent's
+     * data words are being written, and the parent is hashed only once all of them are written.
+     * */
+    internal fun hashStructInto(
+        keccak: Keccak256,
+        abi: AbiType.Struct<*>,
+        tuple: List<Any>,
+        dest: ByteArray,
+        destOffset: Int,
+    ) {
         // typeHash + encoded data words
         val arr = ByteArray(AbiCodec.WORD_SIZE_BYTES * (1 + abi.fields.size))
-        val buff = BufferFactory.Default.wrap(arr)
 
         // typeHash, cached on the struct type
-        buff.writeBytes(abi.eip712TypeHash.asByteArray())
+        abi.eip712TypeHash.asByteArray().copyInto(arr)
+
+        val buff = BufferFactory.Default.wrap(arr)
+        buff.position(AbiCodec.WORD_SIZE_BYTES)
 
         // encoded data words
         for (i in 0 until tuple.size) {
-            val type = abi.fields[i].type
-            val value = tuple[i]
-
-            buff.writeBytes(encodeDataWord(value, type))
+            encodeDataWord(keccak, buff, arr, tuple[i], abi.fields[i].type)
         }
 
-        return Hashing.keccak256(arr)
+        keccak.update(arr)
+        keccak.digestInto(dest, destOffset)
     }
 
     /**
@@ -278,7 +316,9 @@ object EIP712Codec {
      * @return The keccak256 hash of the struct
      */
     fun hashStruct(typedData: EIP712TypedData): ByteArray {
-        return hashStruct(typedData.primaryType, typedData.types, typedData.message)
+        val ret = ByteArray(AbiCodec.WORD_SIZE_BYTES)
+        typedData.hashStructInto(Keccak256(), ret, 0)
+        return ret
     }
 
     /**
@@ -294,148 +334,234 @@ object EIP712Codec {
         types: Map<String, List<EIP712Field>>,
         message: Map<String, Any>,
     ): ByteArray {
-        // Get fields for the primary type
-        val fields = types[primaryType]
-            ?: throw IllegalArgumentException("Type '$primaryType' not found in types map")
-
-        // Calculate typeHash
-        val encodedType = encodeType(primaryType, types)
-        val typeHash = Hashing.keccak256(encodedType.encodeToByteArray())
-
-        // Allocate buffer for typeHash + encoded data words
-        val arr = ByteArray(AbiCodec.WORD_SIZE_BYTES * (1 + fields.size))
-        val buff = BufferFactory.Default.wrap(arr)
-
-        // Add typeHash
-        buff.writeBytes(typeHash)
-
-        // Encode each field
-        for (field in fields) {
-            val value = message[field.name]
-                ?: throw IllegalArgumentException("Field '${field.name}' not found in message")
-
-            buff.writeBytes(encodeDataWord(value, field.type, types))
-        }
-
-        return Hashing.keccak256(arr)
+        val ret = ByteArray(AbiCodec.WORD_SIZE_BYTES)
+        hashStructInto(Keccak256(), primaryType, types, message, ret, 0)
+        return ret
     }
 
     /**
-     * Encodes a data word from a message value based on its field type string.
-     *
-     * This function encodes field values for EIP712 struct hashing when working with
-     * string-based type definitions (as used in EIP712TypedData). It handles type
-     * conversion and validation for all EVM types including primitives, dynamic types,
-     * arrays, and nested structs.
-     *
-     * @param value The field value to encode
-     * @param fieldType The EIP712 type string (e.g., "address", "uint256", "string", "bytes32[]")
-     * @param types Map of struct type definitions for resolving nested structs
-     * @return 32-byte encoded data word
-     * @throws IllegalArgumentException for invalid values or unknown types
-     */
-    private fun encodeDataWord(
-        value: Any,
-        fieldType: String,
+     * Hash the map-based struct into [dest] at [destOffset], reusing [keccak] for every hash. See [hashStruct].
+     * */
+    internal fun hashStructInto(
+        keccak: Keccak256,
+        primaryType: String,
         types: Map<String, List<EIP712Field>>,
-    ): ByteArray {
-        // first, handle structs
-        if (types.containsKey(fieldType)) {
-            @Suppress("UNCHECKED_CAST")
-            val structData = value as? Map<String, Any>
-                ?: throw IllegalArgumentException("Invalid struct value for type $fieldType: $value")
-
-            return hashStruct(fieldType, types, structData)
-        }
-
-        // second, handle arrays since they could have struct inner types
-        val arrayStartIndex = fieldType.lastIndexOf('[')
-        if (arrayStartIndex != -1) {
-            val array = value as? List<*>
-                ?: throw IllegalArgumentException("Invalid array value: $value")
-
-            val innerType = fieldType.take(arrayStartIndex)
-
-            // For arrays, hash the concatenated encoded elements
-            val arr = ByteArray(array.size * AbiCodec.WORD_SIZE_BYTES)
-            val buff = BufferFactory.Default.wrap(arr)
-            for (element in array) {
-                buff.writeBytes(encodeDataWord(element!!, innerType, types))
-            }
-
-            return Hashing.keccak256(arr)
-        }
-
-        // third, handle remaining primitive types
-        val type = AbiType.PRIMITIVE_TYPES[fieldType]
-        val typedValue = when (type) {
-            AbiType.Address -> Address(value as String)
-            AbiType.Bool -> when (value as String) {
-                "true" -> true
-                "false" -> false
-                else -> throw IllegalArgumentException("Invalid value for type $type: '$value'")
-            }
-            AbiType.Bytes,
-            is AbiType.FixedBytes,
-            -> Bytes(value as String)
-            AbiType.String -> value as String
-            is AbiType.Int,
-            is AbiType.UInt,
-            -> BigInteger(value as String)
-            else -> throw IllegalArgumentException("Invalid type $fieldType: '$value'")
-        }
-
-        return encodeDataWord(typedValue, type)
+        message: Map<String, Any>,
+        dest: ByteArray,
+        destOffset: Int,
+    ) {
+        TypedDataHasher(types, keccak).hashStructInto(primaryType, message, dest, destOffset)
     }
 
     /**
-     * Encodes a single data field for EIP712 struct hashing using ABI type definition.
+     * Hashes structs of map-based typed data, where types are referenced by name.
+     *
+     * Each type's hash is computed once per hasher instead of once per struct value, which matters for arrays of
+     * structs and types referenced from several fields. A single [keccak] instance is reused for every hash.
+     * */
+    private class TypedDataHasher(
+        private val types: Map<String, List<EIP712Field>>,
+        private val keccak: Keccak256,
+    ) {
+        private val typeHashes = HashMap<String, ByteArray>()
+        private val rootTypes = HashMap<String, String>()
+
+        private fun typeHash(type: String): ByteArray {
+            return typeHashes.getOrPut(type) {
+                keccak.digest(encodeType(type, types, StringBuilder(), rootTypes).encodeToByteArray())
+            }
+        }
+
+        fun hashStructInto(primaryType: String, message: Map<String, Any>, dest: ByteArray, destOffset: Int) {
+            // Get fields for the primary type
+            val fields = types[primaryType]
+                ?: throw IllegalArgumentException("Type '$primaryType' not found in types map")
+
+            // Allocate buffer for typeHash + encoded data words
+            val arr = ByteArray(AbiCodec.WORD_SIZE_BYTES * (1 + fields.size))
+            typeHash(primaryType).copyInto(arr)
+
+            val buff = BufferFactory.Default.wrap(arr)
+            buff.position(AbiCodec.WORD_SIZE_BYTES)
+
+            // Encode each field
+            for (i in fields.indices) {
+                val field = fields[i]
+                val value = message[field.name]
+                    ?: throw IllegalArgumentException("Field '${field.name}' not found in message")
+
+                encodeDataWord(buff, arr, value, field.type)
+            }
+
+            keccak.update(arr)
+            keccak.digestInto(dest, destOffset)
+        }
+
+        /**
+         * Encodes a data word from a message value based on its field type string, writing it into [buff] at its
+         * current position. [arr] is the array backing [buff].
+         *
+         * This function encodes field values for EIP712 struct hashing when working with
+         * string-based type definitions (as used in EIP712TypedData). It handles type
+         * conversion and validation for all EVM types including primitives, dynamic types,
+         * arrays, and nested structs.
+         *
+         * @throws IllegalArgumentException for invalid values or unknown types
+         */
+        private fun encodeDataWord(buff: PlatformBuffer, arr: ByteArray, value: Any, fieldType: String) {
+            // first, handle structs
+            if (types.containsKey(fieldType)) {
+                @Suppress("UNCHECKED_CAST")
+                val structData = value as? Map<String, Any>
+                    ?: throw IllegalArgumentException("Invalid struct value for type $fieldType: $value")
+
+                val pos = buff.position()
+                hashStructInto(fieldType, structData, arr, pos)
+                buff.position(pos + AbiCodec.WORD_SIZE_BYTES)
+                return
+            }
+
+            // second, handle arrays since they could have struct inner types
+            val arrayStartIndex = fieldType.lastIndexOf('[')
+            if (arrayStartIndex != -1) {
+                val array = value as? List<*>
+                    ?: throw IllegalArgumentException("Invalid array value: $value")
+
+                val innerType = fieldType.substring(0, arrayStartIndex)
+
+                // For arrays, hash the concatenated encoded elements
+                val elements = ByteArray(array.size * AbiCodec.WORD_SIZE_BYTES)
+                val elementsBuff = BufferFactory.Default.wrap(elements)
+                for (i in 0 until array.size) {
+                    encodeDataWord(elementsBuff, elements, array[i]!!, innerType)
+                }
+
+                writeHash(keccak, buff, arr, elements)
+                return
+            }
+
+            // third, handle remaining primitive types
+            when (val type = AbiType.PRIMITIVE_TYPES[fieldType]) {
+                AbiType.Address -> AbiCodec.encodeTokenHead(buff, type, Address(value as String), 0)
+                AbiType.Bool -> {
+                    val bool = when (value as String) {
+                        "true" -> true
+                        "false" -> false
+                        else -> throw IllegalArgumentException("Invalid value for type $type: '$value'")
+                    }
+                    AbiCodec.encodeTokenHead(buff, type, bool, 0)
+                }
+
+                is AbiType.FixedBytes -> AbiCodec.encodeTokenHead(buff, type, Bytes(value as String), 0)
+                is AbiType.Int -> {
+                    if (!writeSmallDecimal(buff, value as String, type.bitSize - 1)) {
+                        AbiCodec.encodeTokenHead(buff, type, BigInteger(value), 0)
+                    }
+                }
+
+                is AbiType.UInt -> {
+                    if (!writeSmallDecimal(buff, value as String, type.bitSize)) {
+                        AbiCodec.encodeTokenHead(buff, type, BigInteger(value), 0)
+                    }
+                }
+
+                AbiType.Bytes -> writeHash(keccak, buff, arr, Bytes(value as String).asByteArray())
+                AbiType.String -> writeHash(keccak, buff, arr, (value as String).encodeToByteArray())
+                else -> throw IllegalArgumentException("Invalid type $fieldType: '$value'")
+            }
+        }
+    }
+
+    /**
+     * Write [value], a non-negative decimal of at most 18 digits (so it fits a Long), as a word into [buff] at its
+     * current position, without parsing it into a BigInteger. The word must be zeroed.
+     *
+     * @return false, having written nothing, if [value] is anything else, or doesn't fit into [maxBits]. The caller
+     * then parses it as a BigInteger, which also reports the error for invalid values.
+     * */
+    private fun writeSmallDecimal(buff: PlatformBuffer, value: String, maxBits: Int): Boolean {
+        if (value.isEmpty() || value.length > 18) return false
+
+        var number = 0L
+        for (i in value.indices) {
+            val digit = value[i] - '0'
+            if (digit !in 0..9) return false
+            number = number * 10 + digit
+        }
+
+        if (Long.SIZE_BITS - number.countLeadingZeroBits() > maxBits) return false
+
+        buff.position(buff.position() + AbiCodec.WORD_SIZE_BYTES - Long.SIZE_BYTES)
+        buff.writeLong(number)
+        return true
+    }
+
+    /**
+     * Encodes a single data field for EIP712 struct hashing using ABI type definition, writing the 32-byte word
+     * into [buff] at its current position. [arr] is the array backing [buff].
      *
      * This function encodes individual struct field values according to EIP712 specification.
      * Primitive types are ABI-encoded directly, while dynamic types (strings, bytes, arrays)
      * and nested structs are keccak256 hashed.
-     *
-     * @param value The field value to encode
-     * @param type The ABI type definition for the field
-     * @return 32-byte encoded data word
      * */
-    private fun <T : Any> encodeDataWord(value: T, type: AbiType<out T>): ByteArray {
-        val bytes = when (type) {
+    private fun encodeDataWord(
+        keccak: Keccak256,
+        buff: PlatformBuffer,
+        arr: ByteArray,
+        value: Any,
+        type: AbiType<*>,
+    ) {
+        when (type) {
             AbiType.Address,
             AbiType.Bool,
             is AbiType.Int,
             is AbiType.UInt,
             is AbiType.FixedBytes,
-            -> return AbiCodec.encode(type, value)
+            -> AbiCodec.encodeTokenHead(buff, type, value, 0)
 
-            is AbiType.Struct<*> -> return hashStruct(value as ContractStruct)
+            is AbiType.Struct<*> -> {
+                val struct = value as ContractStruct
+                val pos = buff.position()
+                hashStructInto(keccak, struct.abiType, struct.tuple, arr, pos)
+                buff.position(pos + AbiCodec.WORD_SIZE_BYTES)
+            }
+
             is AbiType.Tuple<*> -> throw IllegalArgumentException("Raw Tuple type not supported. Use AbiType.Struct")
 
-            AbiType.Bytes -> (value as Bytes).asByteArray()
-            AbiType.String -> (value as String).encodeToByteArray()
+            AbiType.Bytes -> writeHash(keccak, buff, arr, (value as Bytes).asByteArray())
+            AbiType.String -> writeHash(keccak, buff, arr, (value as String).encodeToByteArray())
+            is AbiType.Array<*> -> writeArrayHash(keccak, buff, arr, value as List<*>, type.type)
+            is AbiType.FixedArray<*> -> writeArrayHash(keccak, buff, arr, value as List<*>, type.type)
+        }
+    }
 
-            is AbiType.Array<*> -> {
-                val array = value as List<*>
-                val arr = ByteArray(array.size * AbiCodec.WORD_SIZE_BYTES)
-                val buff = BufferFactory.Default.wrap(arr)
-                for (i in 0 until array.size) {
-                    buff.writeBytes(encodeDataWord(array[i] as Any, type.type))
-                }
-                arr
-            }
-
-            is AbiType.FixedArray<*> -> {
-                val array = value as List<*>
-                val arr = ByteArray(array.size * AbiCodec.WORD_SIZE_BYTES)
-                val buff = BufferFactory.Default.wrap(arr)
-                for (i in 0 until array.size) {
-                    buff.writeBytes(encodeDataWord(array[i] as Any, type.type))
-                }
-                arr
-            }
+    /**
+     * Write the hash of concatenated encoded [array] elements into [buff] at its current position.
+     * */
+    private fun writeArrayHash(
+        keccak: Keccak256,
+        buff: PlatformBuffer,
+        arr: ByteArray,
+        array: List<*>,
+        elementType: AbiType<*>,
+    ) {
+        val elements = ByteArray(array.size * AbiCodec.WORD_SIZE_BYTES)
+        val elementsBuff = BufferFactory.Default.wrap(elements)
+        for (i in 0 until array.size) {
+            encodeDataWord(keccak, elementsBuff, elements, array[i] as Any, elementType)
         }
 
-        return Hashing.keccak256(bytes)
+        writeHash(keccak, buff, arr, elements)
+    }
+
+    /**
+     * Write the keccak256 hash of [data] into [buff] at its current position. [arr] is the array backing [buff].
+     * */
+    private fun writeHash(keccak: Keccak256, buff: PlatformBuffer, arr: ByteArray, data: ByteArray) {
+        val pos = buff.position()
+        keccak.update(data)
+        keccak.digestInto(arr, pos)
+        buff.position(pos + AbiCodec.WORD_SIZE_BYTES)
     }
 
     /**
@@ -490,6 +616,7 @@ object EIP712Codec {
      *
      * @param primaryType The name of the primary struct type
      * @param types Map of type names to their field definitions
+     * @param rootTypes Cache of root type strings by type name
      * @param components Accumulator for component type strings; callers sort the result
      * @param visiting Set to track currently visiting types for cycle detection
      * @return Set of all component type strings, in unspecified order
@@ -499,8 +626,9 @@ object EIP712Codec {
     private fun collectComponents(
         primaryType: String,
         types: Map<String, List<EIP712Field>>,
-        components: MutableSet<String> = mutableSetOf(),
-        visiting: MutableSet<String> = mutableSetOf(),
+        rootTypes: MutableMap<String, String>,
+        components: MutableSet<String> = HashSet(),
+        visiting: MutableSet<String> = HashSet(),
     ): MutableSet<String> {
         // Check for cycles
         if (!visiting.add(primaryType)) {
@@ -512,7 +640,7 @@ object EIP712Codec {
             ?: throw IllegalArgumentException("Type '$primaryType' not found in types map")
 
         // Add the current type
-        components.add(encodeRootType(primaryType, fields))
+        components.add(rootTypes.getOrPut(primaryType) { encodeRootType(primaryType, fields) })
 
         // Process each field
         for (field in fields) {
@@ -531,7 +659,7 @@ object EIP712Codec {
                     }
 
                     if (types.containsKey(baseType)) {
-                        collectComponents(baseType, types, components, visiting)
+                        collectComponents(baseType, types, rootTypes, components, visiting)
                     }
                 }
 
@@ -541,7 +669,7 @@ object EIP712Codec {
                         throw IllegalArgumentException("Type '$fieldType' not found in types map")
                     }
 
-                    collectComponents(fieldType, types, components, visiting)
+                    collectComponents(fieldType, types, rootTypes, components, visiting)
                 }
             }
         }
@@ -563,17 +691,25 @@ object EIP712Codec {
      * @param fields List of field definitions for the struct
      * @return The formatted type string for this struct
      */
-    private fun encodeRootType(typeName: String, fields: List<EIP712Field>): String = buildString {
-        append(typeName)
-        append('(')
-
+    private fun encodeRootType(typeName: String, fields: List<EIP712Field>): String {
+        var length = typeName.length + 2
         for (i in fields.indices) {
-            if (i > 0) append(',')
             val field = fields[i]
-            append(field.type).append(' ').append(field.name)
+            length += field.type.length + field.name.length + 2
         }
 
-        append(')')
+        val builder = StringBuilder(length)
+        builder.append(typeName)
+        builder.append('(')
+
+        for (i in fields.indices) {
+            if (i > 0) builder.append(',')
+            val field = fields[i]
+            builder.append(field.type).append(' ').append(field.name)
+        }
+
+        builder.append(')')
+        return builder.toString()
     }
 
     /**

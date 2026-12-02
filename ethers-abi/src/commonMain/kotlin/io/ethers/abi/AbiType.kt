@@ -6,6 +6,8 @@ import io.ethers.abi.AbiType.Companion.canonicalSignature
 import io.ethers.abi.AbiType.FixedArray
 import io.ethers.abi.AbiType.Tuple
 import io.ethers.abi.eip712.EIP712Codec
+import io.ethers.abi.eip712.EIP712Field
+import io.ethers.abi.eip712.FinalRef
 import io.ethers.core.types.Hash
 import io.ethers.crypto.Hashing
 import io.github.artificialpb.bignum.BigInteger
@@ -215,6 +217,35 @@ sealed interface AbiType<T : Any> {
                 val hash = Hash(Hashing.keccak256(EIP712Codec.encodeType(this).encodeToByteArray()))
                 eip712TypeHashCache = hash
                 return hash
+            }
+
+        // Same racy single-check cache as eip712TypeHashCache. FinalRef keeps the map in a final field, which guarantees
+        // the map's contents are visible to any thread that sees the reference.
+        private var eip712TypeMapCache: FinalRef<Map<kotlin.String, List<EIP712Field>>>? = null
+
+        /**
+         * Get the EIP-712 type definitions of this struct and every struct it references, keyed by struct name, in the
+         * format of `EIP712TypedData.types`. See [EIP712Codec.toTypeMap].
+         *
+         * Computed on first access and cached, so every access returns the same map. It is computed lazily for the same
+         * reasons as [eip712TypeHash].
+         *
+         * Example, for `Mail(Person from,Person to,string contents)`:
+         * ```
+         * Mail   -> [from: Person, to: Person, contents: string]
+         * Person -> [name: string, wallet: address]
+         * ```
+         *
+         * @throws IllegalStateException if the struct contains a raw tuple, which EIP-712 doesn't support
+         * */
+        val eip712TypeMap: Map<kotlin.String, List<EIP712Field>>
+            get() {
+                val cached = eip712TypeMapCache
+                if (cached != null) return cached.value
+
+                val map = EIP712Codec.toTypeMap(this)
+                eip712TypeMapCache = FinalRef(map)
+                return map
             }
 
         override fun dataAsTuple(data: Any): List<Any> {

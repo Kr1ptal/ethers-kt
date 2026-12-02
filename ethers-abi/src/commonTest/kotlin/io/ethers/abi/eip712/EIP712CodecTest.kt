@@ -1,5 +1,7 @@
 package io.ethers.abi.eip712
 
+import io.ethers.abi.AbiCodec
+import io.ethers.abi.AbiCodecException
 import io.ethers.abi.AbiType
 import io.ethers.abi.ContractStruct
 import io.ethers.abi.Inbox
@@ -11,6 +13,7 @@ import io.ethers.crypto.Hashing
 import io.github.artificialpb.bignum.BigInteger
 import io.github.artificialpb.bignum.bigIntegerOf
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -293,6 +296,22 @@ class EIP712CodecTest : FunSpec({
     }
 
     context("toTypeMap") {
+        test("is cached on the struct type") {
+            val typeMap = Mail.abi.eip712TypeMap
+
+            typeMap shouldBeSameInstanceAs Mail.abi.eip712TypeMap
+            val mail = Mail(Person("a", Address.ZERO), Person("b", Address.ZERO), "c")
+            EIP712Codec.toTypeMap(mail) shouldBeSameInstanceAs typeMap
+            typeMap shouldBe mapOf(
+                "Mail" to listOf(
+                    EIP712Field("from", "Person"),
+                    EIP712Field("to", "Person"),
+                    EIP712Field("contents", "string"),
+                ),
+                "Person" to listOf(EIP712Field("name", "string"), EIP712Field("wallet", "address")),
+            )
+        }
+
         test("returns correct components for simple struct") {
             val person = Person("John", Address.ZERO)
             val components = EIP712Codec.toTypeMap(person)
@@ -937,6 +956,96 @@ class EIP712CodecTest : FunSpec({
                 EIP712Codec.encodeType("Test", types)
             }
             exception.message shouldContain "UnknownType"
+        }
+    }
+
+    context("hashStruct with map-based integers") {
+        fun mapHash(type: String, value: String): Hash {
+            val types = mapOf("Number" to listOf(EIP712Field("value", type)))
+            return Hash(EIP712Codec.hashStruct("Number", types, mapOf("value" to value)))
+        }
+
+        fun expectedHash(type: String, value: BigInteger): Hash {
+            // the hash of the same value, encoded from the parsed BigInteger
+            val typeHash = Hashing.keccak256("Number($type value)".encodeToByteArray())
+            @Suppress("UNCHECKED_CAST")
+            val word = AbiCodec.encode(AbiType.PRIMITIVE_TYPES.getValue(type) as AbiType<BigInteger>, value)
+            return Hash(Hashing.keccak256(typeHash + word))
+        }
+
+        test("valid values hash like their parsed BigInteger") {
+            val cases = listOf(
+                "uint8" to "0",
+                "uint8" to "1",
+                "uint8" to "255",
+                "uint8" to "007",
+                "uint8" to "+5",
+                "uint64" to "18446744073709551615",
+                "uint256" to "999999999999999999",
+                "uint256" to "1000000000000000000",
+                "uint256" to "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+                "int8" to "127",
+                "int8" to "-1",
+                "int8" to "-128",
+                "int64" to "9223372036854775807",
+                "int256" to "999999999999999999",
+                "int256" to "-999999999999999999",
+            )
+
+            for ((type, value) in cases) {
+                mapHash(type, value) shouldBe expectedHash(type, BigInteger(value))
+            }
+        }
+
+        test("values out of range throw") {
+            shouldThrow<AbiCodecException> { mapHash("uint8", "256") }
+            shouldThrow<AbiCodecException> { mapHash("uint64", "18446744073709551616") }
+            shouldThrow<AbiCodecException> { mapHash("uint256", "-1") }
+            shouldThrow<AbiCodecException> { mapHash("int8", "128") }
+            shouldThrow<AbiCodecException> { mapHash("int8", "-129") }
+            shouldThrow<AbiCodecException> { mapHash("int64", "9223372036854775808") }
+        }
+
+        test("malformed values throw") {
+            for (value in listOf("", "-", "1_000", " 5", "0x10", "1.5", "abc")) {
+                shouldThrowAny { mapHash("uint256", value) }
+            }
+        }
+    }
+
+    context("hashStruct with map-based types referenced from several places") {
+        val types = mapOf(
+            "Root" to listOf(EIP712Field("left", "Left"), EIP712Field("right", "Right[]"), EIP712Field("leaf", "Leaf")),
+            "Left" to listOf(EIP712Field("leaf", "Leaf"), EIP712Field("id", "uint256")),
+            "Right" to listOf(EIP712Field("leaves", "Leaf[]")),
+            "Leaf" to listOf(EIP712Field("value", "string")),
+        )
+
+        test("encodes each type with its own dependencies") {
+            EIP712Codec.encodeType("Root", types) shouldBe
+                "Root(Left left,Right[] right,Leaf leaf)Leaf(string value)Left(Leaf leaf,uint256 id)Right(Leaf[] leaves)"
+            EIP712Codec.encodeType("Left", types) shouldBe "Left(Leaf leaf,uint256 id)Leaf(string value)"
+            EIP712Codec.encodeType("Right", types) shouldBe "Right(Leaf[] leaves)Leaf(string value)"
+            EIP712Codec.encodeType("Leaf", types) shouldBe "Leaf(string value)"
+        }
+
+        test("hashes each nested struct with its own type hash") {
+            val leafA = mapOf("value" to "a")
+            val leafB = mapOf("value" to "b")
+            val left = mapOf("leaf" to leafA, "id" to "7")
+            val right = mapOf("leaves" to listOf(leafA, leafB))
+            val root = mapOf("left" to left, "right" to listOf(right, right), "leaf" to leafB)
+
+            // each nested hash is computed by a separate call, so it can't share the root call's cached type hashes
+            val rightHash = EIP712Codec.hashStruct("Right", types, right)
+            val expected = Hashing.keccak256(
+                Hashing.keccak256(EIP712Codec.encodeType("Root", types).encodeToByteArray()) +
+                    EIP712Codec.hashStruct("Left", types, left) +
+                    Hashing.keccak256(rightHash + rightHash) +
+                    EIP712Codec.hashStruct("Leaf", types, leafB),
+            )
+
+            Hash(EIP712Codec.hashStruct("Root", types, root)) shouldBe Hash(expected)
         }
     }
 })
