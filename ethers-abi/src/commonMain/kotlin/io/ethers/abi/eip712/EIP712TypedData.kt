@@ -24,6 +24,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.kotlincrypto.hash.sha3.Keccak256
+import kotlin.concurrent.Volatile
 import kotlin.jvm.JvmStatic
 
 /**
@@ -51,6 +52,18 @@ data class EIP712TypedData(
     val message: Map<String, Any>,
     val domain: EIP712Domain,
 ) {
+    /**
+     * Typed data of [struct], hashed directly from the struct. See [from].
+     * */
+    private constructor(struct: ContractStruct, domain: EIP712Domain) : this(
+        primaryType = struct.abiType.name,
+        types = mergeTypes(struct.abiType.eip712TypeMap, domain.abiType.eip712TypeMap),
+        message = StructMessage(struct),
+        domain = domain,
+    ) {
+        sourceStruct = struct
+    }
+
     /**
      * Generates the final signature hash for this typed data.
      *
@@ -81,8 +94,9 @@ data class EIP712TypedData(
      * The struct this typed data was created from via [from], if any. When present, the message is hashed directly
      * from the struct instead of re-parsing the string values of [message], which is equivalent but much faster.
      *
-     * Not part of the primary constructor, so [equals], [hashCode] and [toString] ignore it, and [copy] drops it, so a
-     * copy with a changed [message] or [types] is always hashed from the map.
+     * Set only by the struct constructor. A data class requires properties declared in its body to be initialized at
+     * declaration, so this can't be a `val`. Not part of the primary constructor, so [equals], [hashCode] and
+     * [toString] ignore it, and [copy] drops it, so a copy with a changed [message] or [types] is hashed from the map.
      * */
     private var sourceStruct: ContractStruct? = null
 
@@ -120,21 +134,17 @@ data class EIP712TypedData(
          */
         @JvmStatic
         fun from(message: ContractStruct, domain: EIP712Domain): EIP712TypedData {
-            // copy the cached type maps, so the returned map is not shared. Ordered like the `+` it replaces.
-            val messageTypes = message.abiType.eip712TypeMap
-            val domainTypes = domain.abiType.eip712TypeMap
+            return EIP712TypedData(message, domain)
+        }
+
+        private fun mergeTypes(
+            messageTypes: Map<String, List<EIP712Field>>,
+            domainTypes: Map<String, List<EIP712Field>>,
+        ): Map<String, List<EIP712Field>> {
             val types = LinkedHashMap<String, List<EIP712Field>>(messageTypes.size + domainTypes.size, 1.0f)
             types.putAll(messageTypes)
             types.putAll(domainTypes)
-
-            val ret = EIP712TypedData(
-                primaryType = message.abiType.name,
-                types = types,
-                message = StructMessage(message),
-                domain = domain,
-            )
-            ret.sourceStruct = message
-            return ret
+            return types
         }
     }
 }
@@ -156,52 +166,36 @@ data class EIP712Field(
 )
 
 /**
- * Holder of a racily cached value. The final field guarantees the value's contents (e.g. a map's entries) are visible
- * to any thread that sees the holder, which makes racy single-check caching of mutable objects safe.
- * */
-internal class FinalRef<T>(val value: T)
-
-/**
- * The EIP-712 message of a [ContractStruct], built by [ContractStruct.toEIP712Message] on first access and cached.
+ * The EIP-712 message of a [ContractStruct], built by [ContractStruct.toEIP712Message] on first access.
  *
- * Hashing typed data created from a struct reads the struct directly, so signing never needs the message and doesn't
- * pay for converting every value to a string.
+ * Signing typed data created from a struct hashes the struct directly and never reads the message, so it doesn't pay
+ * for converting every value to a string. Only reading the message (e.g. serialization, [equals]) builds it.
  * */
 private class StructMessage(private val struct: ContractStruct) : AbstractMap<String, Any>() {
-    // Racy single-check cache, like String.hashCode: a race at worst builds the same message twice. FinalRef makes
-    // the map's contents visible to any thread that sees the reference.
-    private var cache: FinalRef<Map<String, Any>>? = null
+    // Not on the signing path. Volatile, so another thread never sees a partially built map. A race at worst builds
+    // the same message twice.
+    @Volatile
+    private var cache: Map<String, Any>? = null
 
     private val map: Map<String, Any>
-        get() {
-            val cached = cache
-            if (cached != null) return cached.value
-
-            val map = struct.toEIP712Message()
-            cache = FinalRef(map)
-            return map
-        }
+        get() = cache ?: struct.toEIP712Message().also { cache = it }
 
     override val entries: Set<Map.Entry<String, Any>>
         get() = map.entries
 
-    override val keys: Set<String>
-        get() = map.keys
-
-    override val values: Collection<Any>
-        get() = map.values
-
     override val size: Int
         get() = map.size
 
-    override fun isEmpty(): Boolean = map.isEmpty()
-
     override fun containsKey(key: String): Boolean = map.containsKey(key)
-
-    override fun containsValue(value: Any): Boolean = map.containsValue(value)
 
     override fun get(key: String): Any? = map[key]
 }
+
+/**
+ * Holder of a racily cached value. The final field guarantees the value's contents (e.g. a map's entries) are visible
+ * to any thread that sees the holder, which makes racy single-check caching of mutable objects safe.
+ * */
+internal class FinalRef<T>(val value: T)
 
 /**
  * Sign the [EIP712TypedData.signatureHash] with this [Signer].

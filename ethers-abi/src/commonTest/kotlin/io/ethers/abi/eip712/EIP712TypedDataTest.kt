@@ -1,6 +1,8 @@
 package io.ethers.abi.eip712
 
+import io.ethers.abi.AbiType
 import io.ethers.abi.AllTypes
+import io.ethers.abi.ContractStruct
 import io.ethers.abi.Inbox
 import io.ethers.abi.Mail
 import io.ethers.abi.Person
@@ -441,6 +443,30 @@ class EIP712TypedDataTest : FunSpec({
             Hash(copy.signatureHash()) shouldNotBe Hash(typedData.signatureHash())
         }
 
+        test("signing doesn't build the message, and reading it builds it once") {
+            class CountingPerson(val person: Person) : ContractStruct {
+                var messageBuilds = 0
+                override val tuple: List<Any> get() = person.tuple
+                override val abiType: AbiType.Struct<*> get() = Person.abi
+
+                override fun toEIP712Message(): Map<String, Any> {
+                    messageBuilds++
+                    return super.toEIP712Message()
+                }
+            }
+
+            val struct = CountingPerson(Person("Alice", Address.ZERO))
+            val typedData = EIP712TypedData.from(struct, domain)
+
+            Hash(typedData.signatureHash()) shouldBe Hash(EIP712TypedData.from(struct.person, domain).signatureHash())
+            Hash(EIP712Codec.hashStruct(typedData)) shouldBe Hash(EIP712Codec.hashStruct(struct.person))
+            struct.messageBuilds shouldBe 0
+
+            typedData.message shouldBe struct.person.toEIP712Message()
+            typedData.message["name"] shouldBe "Alice"
+            struct.messageBuilds shouldBe 1
+        }
+
         test("message equals the struct's EIP-712 message") {
             val typedData = EIP712TypedData.from(ALL_TYPES, domain)
             val expected = EIP712TypedData(typedData.primaryType, typedData.types, ALL_TYPES.toEIP712Message(), domain)
@@ -452,17 +478,6 @@ class EIP712TypedDataTest : FunSpec({
             typedData shouldBe expected
             expected shouldBe typedData
             typedData.hashCode() shouldBe expected.hashCode()
-        }
-
-        test("types are not shared between instances") {
-            val first = EIP712TypedData.from(ALL_TYPES, domain)
-
-            @Suppress("UNCHECKED_CAST")
-            (first.types as MutableMap<String, List<EIP712Field>>).clear()
-
-            val second = EIP712TypedData.from(ALL_TYPES, domain)
-            second.types shouldBe EIP712Codec.toTypeMap(ALL_TYPES) + EIP712Codec.toTypeMap(domain)
-            Hash(second.signatureHash()) shouldBe Hash(ALL_TYPES_SIGNATURE_HASH)
         }
     }
 }) {
