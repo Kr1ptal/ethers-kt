@@ -6,6 +6,7 @@ import io.ethers.abi.AbiType.Companion.canonicalSignature
 import io.ethers.abi.AbiType.FixedArray
 import io.ethers.abi.AbiType.Tuple
 import io.ethers.abi.eip712.EIP712Codec
+import io.ethers.core.types.Hash
 import io.ethers.crypto.Hashing
 import io.github.artificialpb.bignum.BigInteger
 import kotlin.jvm.JvmName
@@ -186,6 +187,26 @@ sealed interface AbiType<T : Any> {
          * ```
          * */
         val eip712RootType: kotlin.String = EIP712Codec.encodeRootType(this)
+
+        // Racy single-check cache, like String.hashCode: a plain field, so reads carry no synchronization or volatile
+        // cost. A race at worst computes the same hash twice. Hash keeps its bytes in a final field, which guarantees
+        // the array contents are visible to any thread that sees the reference.
+        private var eip712TypeHashCache: Hash? = null
+
+        /**
+         * EIP-712 type hash of this struct, `keccak256(encodeType(this))`, computed on first use and cached. Computed
+         * lazily so struct types whose fields are filled in after construction, or that are cyclic, hash (or fail)
+         * correctly. Callers must not mutate the returned array, [EIP712Codec.typeHash] returns a copy.
+         * */
+        internal val eip712TypeHash: ByteArray
+            get() {
+                val cached = eip712TypeHashCache
+                if (cached != null) return cached.asByteArray()
+
+                val hash = Hash(Hashing.keccak256(EIP712Codec.encodeType(this).encodeToByteArray()))
+                eip712TypeHashCache = hash
+                return hash.asByteArray()
+            }
 
         override fun dataAsTuple(data: Any): List<Any> {
             return (data as ContractStruct).tuple
