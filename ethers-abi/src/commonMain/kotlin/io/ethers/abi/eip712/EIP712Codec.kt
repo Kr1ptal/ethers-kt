@@ -58,11 +58,13 @@ object EIP712Codec {
      * into the EIP712 types format required for typed data signing. It recursively processes
      * nested structs and arrays to build a complete type map.
      *
+     * The map is cached on the struct type, see [AbiType.Struct.eip712TypeMap].
+     *
      * @param struct The ContractStruct to convert
      * @return Map where keys are struct type names and values are lists of field definitions
      */
     fun toTypeMap(struct: ContractStruct): Map<String, List<EIP712Field>> {
-        return toTypeMap(struct.abiType)
+        return struct.abiType.eip712TypeMap
     }
 
     /**
@@ -333,18 +335,31 @@ object EIP712Codec {
         message: Map<String, Any>,
     ): ByteArray {
         val ret = ByteArray(AbiCodec.WORD_SIZE_BYTES)
-        TypedDataHasher(types, Keccak256()).hashStructInto(primaryType, message, ret, 0)
+        hashStructInto(Keccak256(), primaryType, types, message, ret, 0)
         return ret
+    }
+
+    /**
+     * Hash the map-based struct into [dest] at [destOffset], reusing [keccak] for every hash. See [hashStruct].
+     * */
+    internal fun hashStructInto(
+        keccak: Keccak256,
+        primaryType: String,
+        types: Map<String, List<EIP712Field>>,
+        message: Map<String, Any>,
+        dest: ByteArray,
+        destOffset: Int,
+    ) {
+        TypedDataHasher(types, keccak).hashStructInto(primaryType, message, dest, destOffset)
     }
 
     /**
      * Hashes structs of map-based typed data, where types are referenced by name.
      *
      * Each type's hash is computed once per hasher instead of once per struct value, which matters for arrays of
-     * structs and types referenced from several fields. Like [hashStructInto], a single [keccak] instance is reused
-     * for every hash.
+     * structs and types referenced from several fields. A single [keccak] instance is reused for every hash.
      * */
-    internal class TypedDataHasher(
+    private class TypedDataHasher(
         private val types: Map<String, List<EIP712Field>>,
         private val keccak: Keccak256,
     ) {

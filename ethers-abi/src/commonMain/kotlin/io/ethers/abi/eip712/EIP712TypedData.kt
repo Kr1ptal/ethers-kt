@@ -108,7 +108,7 @@ data class EIP712TypedData(
         if (struct != null) {
             EIP712Codec.hashStructInto(keccak, struct.abiType, struct.tuple, dest, destOffset)
         } else {
-            EIP712Codec.TypedDataHasher(types, keccak).hashStructInto(primaryType, message, dest, destOffset)
+            EIP712Codec.hashStructInto(keccak, primaryType, types, message, dest, destOffset)
         }
     }
 

@@ -220,15 +220,25 @@ sealed interface AbiType<T : Any> {
             }
 
         // Same racy single-check cache as eip712TypeHashCache. FinalRef keeps the map in a final field, which guarantees
-        // the map's contents are visible to any thread that sees the reference. The map never escapes, so callers
-        // can't mutate it.
+        // the map's contents are visible to any thread that sees the reference.
         private var eip712TypeMapCache: FinalRef<Map<kotlin.String, List<EIP712Field>>>? = null
 
         /**
-         * EIP-712 type definitions of this struct and every struct it references, as built by
-         * [EIP712Codec.toTypeMap]. Computed on first access and cached. Must not be mutated or returned to callers.
+         * Get the EIP-712 type definitions of this struct and every struct it references, keyed by struct name, in the
+         * format of `EIP712TypedData.types`. See [EIP712Codec.toTypeMap].
+         *
+         * Computed on first access and cached, so every access returns the same map. It is computed lazily for the same
+         * reasons as [eip712TypeHash].
+         *
+         * Example, for `Mail(Person from,Person to,string contents)`:
+         * ```
+         * Mail   -> [from: Person, to: Person, contents: string]
+         * Person -> [name: string, wallet: address]
+         * ```
+         *
+         * @throws IllegalStateException if the struct contains a raw tuple, which EIP-712 doesn't support
          * */
-        internal val eip712TypeMap: Map<kotlin.String, List<EIP712Field>>
+        val eip712TypeMap: Map<kotlin.String, List<EIP712Field>>
             get() {
                 val cached = eip712TypeMapCache
                 if (cached != null) return cached.value

@@ -296,6 +296,22 @@ class EIP712CodecTest : FunSpec({
     }
 
     context("toTypeMap") {
+        test("is cached on the struct type") {
+            val typeMap = Mail.abi.eip712TypeMap
+
+            typeMap shouldBeSameInstanceAs Mail.abi.eip712TypeMap
+            val mail = Mail(Person("a", Address.ZERO), Person("b", Address.ZERO), "c")
+            EIP712Codec.toTypeMap(mail) shouldBeSameInstanceAs typeMap
+            typeMap shouldBe mapOf(
+                "Mail" to listOf(
+                    EIP712Field("from", "Person"),
+                    EIP712Field("to", "Person"),
+                    EIP712Field("contents", "string"),
+                ),
+                "Person" to listOf(EIP712Field("name", "string"), EIP712Field("wallet", "address")),
+            )
+        }
+
         test("returns correct components for simple struct") {
             val person = Person("John", Address.ZERO)
             val components = EIP712Codec.toTypeMap(person)
