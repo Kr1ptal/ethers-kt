@@ -116,8 +116,8 @@ object EIP712Codec {
      * @return 32-byte keccak256 hash of the encoded type string
      */
     fun typeHash(abi: AbiType.Struct<*>): ByteArray {
-        val encodedType = encodeType(abi)
-        return Hashing.keccak256(encodedType.encodeToByteArray())
+        // copy, so callers can't corrupt the cached hash
+        return abi.eip712TypeHash.toByteArray()
     }
 
     /**
@@ -257,9 +257,8 @@ object EIP712Codec {
         val arr = ByteArray(AbiCodec.WORD_SIZE_BYTES * (1 + abi.fields.size))
         val buff = BufferFactory.Default.wrap(arr)
 
-        // typeHash
-        val encodedType = encodeType(abi)
-        buff.writeBytes(Hashing.keccak256(encodedType.encodeToByteArray()))
+        // typeHash, cached on the struct type
+        buff.writeBytes(abi.eip712TypeHash.asByteArray())
 
         // encoded data words
         for (i in 0 until tuple.size) {

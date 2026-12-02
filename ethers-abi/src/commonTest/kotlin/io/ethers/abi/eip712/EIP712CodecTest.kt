@@ -7,12 +7,15 @@ import io.ethers.abi.Mail
 import io.ethers.abi.Person
 import io.ethers.core.types.Address
 import io.ethers.core.types.Hash
+import io.ethers.crypto.Hashing
 import io.github.artificialpb.bignum.BigInteger
 import io.github.artificialpb.bignum.bigIntegerOf
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeSameInstanceAs
+import io.kotest.matchers.types.shouldNotBeSameInstanceAs
 
 class EIP712CodecTest : FunSpec({
     context("encodeType") {
@@ -154,6 +157,45 @@ class EIP712CodecTest : FunSpec({
 
             typeHash.size shouldBe 32
             typeHash.toHexString() shouldBe "ab66368714d741992cbc6768947974e6a03601750245d7689ffee3dc6c9f9eee"
+        }
+
+        test("is cached on the struct type") {
+            val abi = Mail.abi
+
+            abi.eip712TypeHash shouldBeSameInstanceAs abi.eip712TypeHash
+            abi.eip712TypeHash shouldBe Hash(Hashing.keccak256(EIP712Codec.encodeType(abi).encodeToByteArray()))
+            abi.eip712TypeHash shouldBe Hash("0xa0cedeb2dc280ba39b857546d74f5549c3a1d7bdc2dd96bf881f76108e23dac2")
+        }
+
+        test("returns a copy, so mutating it does not corrupt the cache") {
+            val person = Person("John", Address.ZERO)
+            val expectedStructHash = EIP712Codec.hashStruct(person).toHexString()
+
+            val typeHash = EIP712Codec.typeHash(person)
+            typeHash shouldNotBeSameInstanceAs Person.abi.eip712TypeHash.asByteArray()
+            typeHash.fill(0)
+
+            EIP712Codec.typeHash(person).toHexString() shouldBe
+                "b9d8c78acf9b987311de6c7b45bb6a9c8e1bf361fa7fd3467a2163f994c79500"
+            EIP712Codec.hashStruct(person).toHexString() shouldBe expectedStructHash
+        }
+
+        test("cyclic struct fails when hashed, not when constructed, and on every call") {
+            data class SelfRef(val name: String) : ContractStruct {
+                override val tuple: List<Any> = listOf(name)
+                override val abiType: AbiType.Struct<*>
+                    get() = throw NotImplementedError()
+            }
+
+            val fields = mutableListOf<AbiType.Struct.Field>()
+            val selfRefType = AbiType.Struct(SelfRef::class, { SelfRef("") }, fields)
+            fields.add(AbiType.Struct.Field("self", selfRefType))
+
+            repeat(2) {
+                shouldThrow<IllegalStateException> { selfRefType.eip712TypeHash }
+                shouldThrow<IllegalStateException> { EIP712Codec.typeHash(selfRefType) }
+                shouldThrow<IllegalStateException> { EIP712Codec.hashStruct(selfRefType, listOf(SelfRef(""))) }
+            }
         }
     }
 

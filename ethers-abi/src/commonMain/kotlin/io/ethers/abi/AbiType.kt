@@ -6,6 +6,7 @@ import io.ethers.abi.AbiType.Companion.canonicalSignature
 import io.ethers.abi.AbiType.FixedArray
 import io.ethers.abi.AbiType.Tuple
 import io.ethers.abi.eip712.EIP712Codec
+import io.ethers.core.types.Hash
 import io.ethers.crypto.Hashing
 import io.github.artificialpb.bignum.BigInteger
 import kotlin.jvm.JvmName
@@ -186,6 +187,35 @@ sealed interface AbiType<T : Any> {
          * ```
          * */
         val eip712RootType: kotlin.String = EIP712Codec.encodeRootType(this)
+
+        // Racy single-check cache, like String.hashCode: a plain field, so reads carry no synchronization or volatile
+        // cost. A race at worst computes the same hash twice. Hash keeps its bytes in a final field, which guarantees
+        // the array contents are visible to any thread that sees the reference.
+        private var eip712TypeHashCache: Hash? = null
+
+        /**
+         * Get the EIP-712 type hash of this struct, `keccak256(encodeType(this))`.
+         *
+         * Computed on first access and cached, so repeated struct hashing doesn't rebuild and re-hash the type string.
+         * It is computed lazily so that struct types whose fields are filled in after construction hash correctly, and
+         * cyclic ones fail only when hashed.
+         *
+         * Example, for `Mail(Person from,Person to,string contents)Person(string name,address wallet)`:
+         * ```
+         * 0xa0cedeb2dc280ba39b857546d74f5549c3a1d7bdc2dd96bf881f76108e23dac2
+         * ```
+         *
+         * @throws IllegalStateException if the struct type definition is cyclic
+         * */
+        val eip712TypeHash: Hash
+            get() {
+                val cached = eip712TypeHashCache
+                if (cached != null) return cached
+
+                val hash = Hash(Hashing.keccak256(EIP712Codec.encodeType(this).encodeToByteArray()))
+                eip712TypeHashCache = hash
+                return hash
+            }
 
         override fun dataAsTuple(data: Any): List<Any> {
             return (data as ContractStruct).tuple
