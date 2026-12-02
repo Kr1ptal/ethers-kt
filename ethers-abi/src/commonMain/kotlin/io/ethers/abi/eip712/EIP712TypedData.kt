@@ -23,6 +23,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.kotlincrypto.hash.sha3.Keccak256
 import kotlin.jvm.JvmStatic
 
 /**
@@ -67,12 +68,34 @@ data class EIP712TypedData(
         ret[1] = 0x01.toByte()
         domain.separator.copyInto(ret, 2)
 
+        val keccak = Keccak256()
         if (!isDomainPrimaryType) {
-            val hash = EIP712Codec.hashStruct(this)
-            hash.copyInto(ret, 34)
+            hashStructInto(keccak, ret, 34)
         }
 
-        return Hashing.keccak256(ret)
+        keccak.update(ret)
+        return keccak.digest()
+    }
+
+    /**
+     * The struct this typed data was created from via [from], if any. When present, the message is hashed directly
+     * from the struct instead of re-parsing the string values of [message], which is equivalent but much faster.
+     *
+     * Not part of the primary constructor, so [equals], [hashCode] and [toString] ignore it, and [copy] drops it, so a
+     * copy with a changed [message] or [types] is always hashed from the map.
+     * */
+    private var sourceStruct: ContractStruct? = null
+
+    /**
+     * Hash the message struct into [dest] at [destOffset].
+     * */
+    internal fun hashStructInto(keccak: Keccak256, dest: ByteArray, destOffset: Int) {
+        val struct = sourceStruct
+        if (struct != null) {
+            EIP712Codec.hashStructInto(keccak, struct.abiType, struct.tuple, dest, destOffset)
+        } else {
+            EIP712Codec.TypedDataHasher(types, keccak).hashStructInto(primaryType, message, dest, destOffset)
+        }
     }
 
     /**
@@ -97,15 +120,21 @@ data class EIP712TypedData(
          */
         @JvmStatic
         fun from(message: ContractStruct, domain: EIP712Domain): EIP712TypedData {
-            val messageTypes = EIP712Codec.toTypeMap(message)
-            val domainTypes = EIP712Codec.toTypeMap(domain)
+            // copy the cached type maps, so the returned map is not shared. Ordered like the `+` it replaces.
+            val messageTypes = message.abiType.eip712TypeMap
+            val domainTypes = domain.abiType.eip712TypeMap
+            val types = LinkedHashMap<String, List<EIP712Field>>(messageTypes.size + domainTypes.size, 1.0f)
+            types.putAll(messageTypes)
+            types.putAll(domainTypes)
 
-            return EIP712TypedData(
+            val ret = EIP712TypedData(
                 primaryType = message.abiType.name,
-                types = messageTypes + domainTypes,
-                message = message.toEIP712Message(),
+                types = types,
+                message = StructMessage(message),
                 domain = domain,
             )
+            ret.sourceStruct = message
+            return ret
         }
     }
 }
@@ -125,6 +154,54 @@ data class EIP712Field(
     val name: String,
     val type: String,
 )
+
+/**
+ * Holder of a racily cached value. The final field guarantees the value's contents (e.g. a map's entries) are visible
+ * to any thread that sees the holder, which makes racy single-check caching of mutable objects safe.
+ * */
+internal class FinalRef<T>(val value: T)
+
+/**
+ * The EIP-712 message of a [ContractStruct], built by [ContractStruct.toEIP712Message] on first access and cached.
+ *
+ * Hashing typed data created from a struct reads the struct directly, so signing never needs the message and doesn't
+ * pay for converting every value to a string.
+ * */
+private class StructMessage(private val struct: ContractStruct) : AbstractMap<String, Any>() {
+    // Racy single-check cache, like String.hashCode: a race at worst builds the same message twice. FinalRef makes
+    // the map's contents visible to any thread that sees the reference.
+    private var cache: FinalRef<Map<String, Any>>? = null
+
+    private val map: Map<String, Any>
+        get() {
+            val cached = cache
+            if (cached != null) return cached.value
+
+            val map = struct.toEIP712Message()
+            cache = FinalRef(map)
+            return map
+        }
+
+    override val entries: Set<Map.Entry<String, Any>>
+        get() = map.entries
+
+    override val keys: Set<String>
+        get() = map.keys
+
+    override val values: Collection<Any>
+        get() = map.values
+
+    override val size: Int
+        get() = map.size
+
+    override fun isEmpty(): Boolean = map.isEmpty()
+
+    override fun containsKey(key: String): Boolean = map.containsKey(key)
+
+    override fun containsValue(value: Any): Boolean = map.containsValue(value)
+
+    override fun get(key: String): Any? = map[key]
+}
 
 /**
  * Sign the [EIP712TypedData.signatureHash] with this [Signer].

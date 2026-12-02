@@ -224,7 +224,7 @@ object AbiCodec {
         }
     }
 
-    private fun encodeTokenHead(buff: PlatformBuffer, type: AbiType<*>, data: Any, headOffset: Int) {
+    internal fun encodeTokenHead(buff: PlatformBuffer, type: AbiType<*>, data: Any, headOffset: Int) {
         when (type) {
             // head-only, right-padded
             AbiType.Address -> {

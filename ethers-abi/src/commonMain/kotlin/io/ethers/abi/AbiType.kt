@@ -6,6 +6,8 @@ import io.ethers.abi.AbiType.Companion.canonicalSignature
 import io.ethers.abi.AbiType.FixedArray
 import io.ethers.abi.AbiType.Tuple
 import io.ethers.abi.eip712.EIP712Codec
+import io.ethers.abi.eip712.EIP712Field
+import io.ethers.abi.eip712.FinalRef
 import io.ethers.core.types.Hash
 import io.ethers.crypto.Hashing
 import io.github.artificialpb.bignum.BigInteger
@@ -215,6 +217,25 @@ sealed interface AbiType<T : Any> {
                 val hash = Hash(Hashing.keccak256(EIP712Codec.encodeType(this).encodeToByteArray()))
                 eip712TypeHashCache = hash
                 return hash
+            }
+
+        // Same racy single-check cache as eip712TypeHashCache. FinalRef keeps the map in a final field, which guarantees
+        // the map's contents are visible to any thread that sees the reference. The map never escapes, so callers
+        // can't mutate it.
+        private var eip712TypeMapCache: FinalRef<Map<kotlin.String, List<EIP712Field>>>? = null
+
+        /**
+         * EIP-712 type definitions of this struct and every struct it references, as built by
+         * [EIP712Codec.toTypeMap]. Computed on first access and cached. Must not be mutated or returned to callers.
+         * */
+        internal val eip712TypeMap: Map<kotlin.String, List<EIP712Field>>
+            get() {
+                val cached = eip712TypeMapCache
+                if (cached != null) return cached.value
+
+                val map = EIP712Codec.toTypeMap(this)
+                eip712TypeMapCache = FinalRef(map)
+                return map
             }
 
         override fun dataAsTuple(data: Any): List<Any> {
