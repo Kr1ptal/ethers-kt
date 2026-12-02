@@ -117,7 +117,7 @@ object EIP712Codec {
      */
     fun typeHash(abi: AbiType.Struct<*>): ByteArray {
         // copy, so callers can't corrupt the cached hash
-        return abi.eip712TypeHash.copyOf()
+        return abi.eip712TypeHash.toByteArray()
     }
 
     /**
@@ -258,7 +258,7 @@ object EIP712Codec {
         val buff = BufferFactory.Default.wrap(arr)
 
         // typeHash, cached on the struct type
-        buff.writeBytes(abi.eip712TypeHash)
+        buff.writeBytes(abi.eip712TypeHash.asByteArray())
 
         // encoded data words
         for (i in 0 until tuple.size) {

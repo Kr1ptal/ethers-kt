@@ -163,8 +163,8 @@ class EIP712CodecTest : FunSpec({
             val abi = Mail.abi
 
             abi.eip712TypeHash shouldBeSameInstanceAs abi.eip712TypeHash
-            abi.eip712TypeHash.toHexString() shouldBe
-                Hashing.keccak256(EIP712Codec.encodeType(abi).encodeToByteArray()).toHexString()
+            abi.eip712TypeHash shouldBe Hash(Hashing.keccak256(EIP712Codec.encodeType(abi).encodeToByteArray()))
+            abi.eip712TypeHash shouldBe Hash("0xa0cedeb2dc280ba39b857546d74f5549c3a1d7bdc2dd96bf881f76108e23dac2")
         }
 
         test("returns a copy, so mutating it does not corrupt the cache") {
@@ -172,7 +172,7 @@ class EIP712CodecTest : FunSpec({
             val expectedStructHash = EIP712Codec.hashStruct(person).toHexString()
 
             val typeHash = EIP712Codec.typeHash(person)
-            typeHash shouldNotBeSameInstanceAs Person.abi.eip712TypeHash
+            typeHash shouldNotBeSameInstanceAs Person.abi.eip712TypeHash.asByteArray()
             typeHash.fill(0)
 
             EIP712Codec.typeHash(person).toHexString() shouldBe
@@ -192,6 +192,7 @@ class EIP712CodecTest : FunSpec({
             fields.add(AbiType.Struct.Field("self", selfRefType))
 
             repeat(2) {
+                shouldThrow<IllegalStateException> { selfRefType.eip712TypeHash }
                 shouldThrow<IllegalStateException> { EIP712Codec.typeHash(selfRefType) }
                 shouldThrow<IllegalStateException> { EIP712Codec.hashStruct(selfRefType, listOf(SelfRef(""))) }
             }

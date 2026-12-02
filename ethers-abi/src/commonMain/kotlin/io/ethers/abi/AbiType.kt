@@ -194,18 +194,27 @@ sealed interface AbiType<T : Any> {
         private var eip712TypeHashCache: Hash? = null
 
         /**
-         * EIP-712 type hash of this struct, `keccak256(encodeType(this))`, computed on first use and cached. Computed
-         * lazily so struct types whose fields are filled in after construction, or that are cyclic, hash (or fail)
-         * correctly. Callers must not mutate the returned array, [EIP712Codec.typeHash] returns a copy.
+         * Get the EIP-712 type hash of this struct, `keccak256(encodeType(this))`.
+         *
+         * Computed on first access and cached, so repeated struct hashing doesn't rebuild and re-hash the type string.
+         * It is computed lazily so that struct types whose fields are filled in after construction hash correctly, and
+         * cyclic ones fail only when hashed.
+         *
+         * Example, for `Mail(Person from,Person to,string contents)Person(string name,address wallet)`:
+         * ```
+         * 0xa0cedeb2dc280ba39b857546d74f5549c3a1d7bdc2dd96bf881f76108e23dac2
+         * ```
+         *
+         * @throws IllegalStateException if the struct type definition is cyclic
          * */
-        internal val eip712TypeHash: ByteArray
+        val eip712TypeHash: Hash
             get() {
                 val cached = eip712TypeHashCache
-                if (cached != null) return cached.asByteArray()
+                if (cached != null) return cached
 
                 val hash = Hash(Hashing.keccak256(EIP712Codec.encodeType(this).encodeToByteArray()))
                 eip712TypeHashCache = hash
-                return hash.asByteArray()
+                return hash
             }
 
         override fun dataAsTuple(data: Any): List<Any> {
