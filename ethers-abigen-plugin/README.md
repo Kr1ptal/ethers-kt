@@ -1,7 +1,35 @@
 # ethers-abigen-plugin
 
-Gradle plugin for generating contract wrappers from JSON-ABI files using the `ethers-abigen` module, during the build
-process. By default, it reads the ABI files from `src/main/abi` and generates the wrappers
+Gradle plugin (`io.kriptal.ethers.abigen-plugin`) that generates, during the build, type-safe Kotlin contract wrappers
+from JSON-ABI files (with `ethers-abigen`) and Kotlin bindings for Solana programs from IDL files (with
+`ethers-solana-idl`). It works in Kotlin Multiplatform, JVM and Android projects. Apply it as a plugin, not as a
+dependency; the generated code needs `ethers-abi` (EVM) or `ethers-solana` (Solana) at runtime.
+
+## Features
+
+- **EVM contract wrappers**: the `ethersAbigen` extension and task generate one wrapper per ABI file. What the
+  wrappers contain (calls, deploy, events, filters, custom errors, structs) is listed in the
+  [ethers-abigen README](../ethers-abigen/README.md).
+- **ABI sources**: `directorySource(path)` (default `src/main/abi`; package from the directory structure, or
+  `packageOverride`), and `foundrySource(destinationPackage)`, which runs `forge build` on a Foundry project
+  (`foundryRoot`, default `src/main/solidity`; `foundryProfile`; `contractGlobFilters`) and reads its artifacts.
+- **Generation options**: `outputDir`, `functionRenames`, `generateMiddlewareExtensions` (call contracts as
+  `provider.uniswapV2Pair.getReserves(pairAddress)`), and `abiReader` for other ABI file formats.
+- **Solana program bindings**: the `ethersSolanaIdl` extension and task generate one program object per Anchor IDL
+  (spec 0.1.x and legacy IDLs): `directorySource` (default `src/main/idl`, optional `packageOverride`),
+  `programAddress`, `seedByteOrder`, `kotlinxSerialization`, `strict` and `idlReader`. The `ethersSolanaIdlReport`
+  task logs declarations that could not be generated.
+- **Generated Solana bindings**: accounts (fetch, watch, filters, field `select` / `combine` with `Fields`
+  descriptors), PDA `find` functions, typed instruction builders and `resolve<Instruction>` account resolution
+  (`SolanaAccountResolutionError`), events, errors, constants, `decodeInstruction` / `decodeAccount` / `decodeEvent` /
+  `decodeError`, zero-copy layouts, monomorphized generic types, and an optional kotlinx.serialization JSON form.
+  Details below.
+- **Build integration**: generated sources are added to `commonMain` (Kotlin Multiplatform) or `main` (JVM, Android),
+  Kotlin compile tasks depend on the generators, and both tasks are cacheable.
+
+## Configuration
+
+By default, the plugin reads the ABI files from `src/main/abi` and generates the wrappers
 in `generated/source/ethers/main/kotlin`.
 
 File directory structure for `directorySource` is used as package structure,
@@ -33,6 +61,15 @@ ethersAbigen {
             "transferFrom" to "transferTokensFrom",
         )
     )
+
+    // generate a `Middleware.<contract>` extension per contract, e.g. `provider.uniswapV2Pair.getReserves(pairAddress)`
+    // default is false
+    generateMiddlewareExtensions = true
+
+    // build a Foundry project with `forge build` and generate wrappers for its contracts into the given package
+    foundrySource("com.example.contracts") {
+        foundryRoot = "src/main/solidity" // set by default
+    }
 
     // by default, it supports reading Foundry, Hardhat, and Etherscan artifacts
     abiReader { uri ->
@@ -414,3 +451,14 @@ configure<EthersAbigenExtension> {
     // configure the plugin here
 }
 ```
+
+## More
+
+- Applied in this repository's [examples](../examples/build.gradle.kts), which generate wrappers from
+  [examples/src/main/abi](../examples/src/main/abi).
+- Tests: [EthersAbigenPluginTest.kt](src/test/kotlin/io/ethers/abigen/plugin/EthersAbigenPluginTest.kt),
+  [EthersSolanaIdlPluginTest.kt](src/test/kotlin/io/ethers/abigen/plugin/EthersSolanaIdlPluginTest.kt),
+  [EthersSolanaIdlSerializationTest.kt](src/test/kotlin/io/ethers/abigen/plugin/EthersSolanaIdlSerializationTest.kt).
+- Related: [ethers-abigen](../ethers-abigen/README.md) (wrapper generator), [ethers-abi](../ethers-abi/README.md)
+  (wrapper runtime), [ethers-solana-idl](../ethers-solana-idl/README.md) (IDL generator),
+  [ethers-solana](../ethers-solana/README.md) (Solana runtime).

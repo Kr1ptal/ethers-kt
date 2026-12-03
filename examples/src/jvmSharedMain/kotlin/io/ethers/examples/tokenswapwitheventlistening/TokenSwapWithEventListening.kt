@@ -1,6 +1,5 @@
 package io.ethers.examples.tokenswapwitheventlistening
 
-import io.channels.core.forEachAsync
 import io.ethers.core.types.Address
 import io.ethers.core.types.BlockId
 import io.ethers.examples.gen.UniswapV2Factory

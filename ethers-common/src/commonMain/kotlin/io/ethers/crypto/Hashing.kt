@@ -32,7 +32,8 @@ object Hashing {
     }
 
     /**
-     * Construct and hash [message] based on [EIP-191](https://eips.ethereum.org/EIPS/eip-191) standard (version 0x01).
+     * Construct and hash [message] based on [EIP-191](https://eips.ethereum.org/EIPS/eip-191) standard (version `0x45`,
+     * `personal_sign`).
      *
      * The hashed message is constructed as follows: `"\x19Ethereum Signed Message:\n" + message.size + message`.
      * */

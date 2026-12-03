@@ -6,7 +6,7 @@ each other.
 ```kotlin
 dependencies {
     // Define a BOM and its version
-    implementation(platform("io.kriptal.ethers:ethers-bom:2.0.0"))
+    implementation(platform("io.kriptal.ethers:ethers-bom:2.3.0"))
 
     // Define any required artifacts without version
     implementation("io.kriptal.ethers:ethers-abi")

@@ -12,7 +12,7 @@ klogging = "8.0.4"
 ktor = "3.5.2"
 ktlint-tool = "1.8.0"
 web3j = "4.10.3"
-ethers = "2.0.1"
+ethers = "2.3.0"
 hoplite = "3.0.4"
 kotlincrypto = "0.8.0"
 secp256k1 = "0.24.0"
@@ -38,12 +38,12 @@ ktlint-sarif = { module = "com.pinterest.ktlint:ktlint-cli-reporter-sarif", vers
 ethers-abi = { module = "io.kriptal.ethers:ethers-abi", version.ref = "ethers" }
 ethers-bom = { module = "io.kriptal.ethers:ethers-bom", version.ref = "ethers" }
 ethers-core = { module = "io.kriptal.ethers:ethers-core", version.ref = "ethers" }
-ethers-crypto = { module = "io.kriptal.ethers:ethers-abi", version.ref = "ethers" }
-ethers-ens = { module = "io.kriptal.ethers:ethers-abi", version.ref = "ethers" }
+ethers-crypto = { module = "io.kriptal.ethers:ethers-crypto", version.ref = "ethers" }
+ethers-ens = { module = "io.kriptal.ethers:ethers-ens", version.ref = "ethers" }
 ethers-providers = { module = "io.kriptal.ethers:ethers-providers", version.ref = "ethers" }
 ethers-solana = { module = "io.kriptal.ethers:ethers-solana", version.ref = "ethers" }
 sol4k-tweetnacl = { module = "org.sol4k:tweetnacl", version = "0.1.6" }
-ethers-rlp = { module = "io.kriptal.ethers:ethers-signers", version.ref = "ethers" }
+ethers-rlp = { module = "io.kriptal.ethers:ethers-rlp", version.ref = "ethers" }
 ethers-signers = { module = "io.kriptal.ethers:ethers-signers", version.ref = "ethers" }
 
 channelskt-core = { module = "io.kriptal.channels:channels-core", version = "2.0.0" }

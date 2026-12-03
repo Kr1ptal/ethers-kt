@@ -13,11 +13,20 @@ import io.ethers.core.types.transaction.TransactionUnsigned
 import io.ethers.core.types.transaction.TxType
 import io.ethers.crypto.Hashing
 
+/**
+ * Signs data with the key of [address]. Implementations only have to provide [signHash].
+ *
+ * - Transactions: [signTransaction].
+ * - EIP-191 messages: [signMessage].
+ * - EIP-712 typed data: `Signer.signTypedData` in the `ethers-abi` module (`io.ethers.abi.eip712`).
+ */
 interface Signer {
     val address: Address
 
     /**
      * Sign message and return [Signature].
+     *
+     * The message is hashed following [EIP-191](https://eips.ethereum.org/EIPS/eip-191), see [Hashing.hashMessage].
      *
      * If you want to recover from signing failure without throwing an exception, use [trySignMessage].
      */
