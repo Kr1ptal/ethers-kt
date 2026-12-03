@@ -16,16 +16,16 @@ interacting with EVM-based blockchains and Solana. It targets <b>JVM</b>, <b>And
 - **Safe**: RPC calls return an error object in case of failure, instead of throwing an exception.
 
 - **Solana**: The separate [ethers-solana](ethers-solana/README.md) module provides Ed25519 signing, PDA derivation,
-  legacy/v0 transactions, SOL/SPL/Token-2022 instructions, JSON-RPC, and six WebSocket subscription streams.
+  legacy/v0/v1 transactions, System/SPL/Token-2022 instructions, JSON-RPC, and WebSocket subscriptions.
 
 - **Smart contract bindings**:
     - Generate type-safe smart contract bindings from JSON-ABI files or from Foundry projects.
     - Complete support: events (anonymous), custom errors, structs, receive and fallback functions.
     - Custom errors can be resolved from any source (e.g. generated bindings, 4byte directory, etc...).
     - Payable and non-payable functions/constructors.
-- **Signing**: transactions, messages ([EIP-191](https://eips.ethereum.org/EIPS/eip-191)) and typed data
-  ([EIP-712](https://eips.ethereum.org/EIPS/eip-712)), with a raw private key, a BIP-39 mnemonic or a Google Cloud KMS
-  key.
+
+- **Signing**: transactions, EIP-191 messages and EIP-712 typed data, with a private key, mnemonic or Cloud KMS key.
+
 - **Batch RPC calls**:
     - **Batch JSON-RPC**: RPC calls can be batched together in a single request, reducing the number of round trips to
       the server.
@@ -41,8 +41,9 @@ interacting with EVM-based blockchains and Solana. It targets <b>JVM</b>, <b>And
 | `iosX64`, `iosSimulatorArm64` | simulator        |
 | `macosArm64`                  |                  |
 
-Everything except `ethers-abigen` and `ethers-signers-gcp` is available on every target. Those two are JVM-only by
-nature — the first is build-time code generation, the second wraps the Google Cloud KMS client.
+Every library module is available on every target, with these exceptions: `ethers-signers-gcp` targets JVM and
+Android only, as it wraps the Google Cloud KMS Java client; `ethers-abigen` and `ethers-solana-idl` are build-time
+generators that run on the JVM, usually through the Gradle plugin, and the code they generate is multiplatform.
 
 ## 🚀 Quickstart
 
@@ -131,96 +132,52 @@ provider.subscribeNewHeads().send().unwrap().forEach {
 }
 ```
 
-## 🧭 Where to find things
+## 📦 Modules
 
-Features are grouped by module, and some live in a module you might not check first - EIP-712 signing is in
-`ethers-abi` rather than `ethers-signers`, for example. Use this index before concluding that something is not
-supported.
+Each module's README lists its complete feature set. Some features live in a module you might not check first; the
+entries below point to them.
 
-| Feature | Module | Entry point | Docs / example |
-|---|---|---|---|
-| **Signing** | | | |
-| Sign transactions (legacy, EIP-2930, EIP-1559, EIP-4844, EIP-7702) | `ethers-signers` | `Signer.signTransaction` (`io.ethers.signers`) | [README](ethers-signers/README.md) |
-| Sign messages (EIP-191, `personal_sign`) | `ethers-signers` | `Signer.signMessage`, `Hashing.hashMessage` | [README](ethers-signers/README.md) |
-| Sign typed data (EIP-712, `eth_signTypedData_v4`) | `ethers-abi` | `Signer.signTypedData`, `EIP712TypedData`, `EIP712Domain` (`io.ethers.abi.eip712`) | [README](ethers-abi/README.md#eip-712-typed-data), [generated struct][example-eip712-seaport], [hand-written struct][example-eip712-custom] |
-| Recover the signer of a message or hash | `ethers-core` | `Signature.recoverFromMessage`, `Signature.recoverFromHash` (`io.ethers.core.types`) | [README](ethers-signers/README.md) |
-| Private key and BIP-39 / BIP-32 mnemonic signers | `ethers-signers` | `PrivateKeySigner`, `MnemonicKeySource`; `MnemonicCode`, `HDPath` in `ethers-crypto` | [README](ethers-signers/README.md) |
-| Google Cloud KMS signer (JVM-only) | `ethers-signers-gcp` | `GcpSigner` (`io.ethers.signers`) | KDoc of `GcpSigner` |
-| secp256k1 keys, ECDSA sign / recover | `ethers-crypto` | `Secp256k1` (`io.ethers.crypto`) | [README](ethers-crypto/README.md) |
-| **RPC** | | | |
-| JSON-RPC over HTTP and WebSocket | `ethers-providers` | `Provider` (`io.ethers.providers`) | [README](ethers-providers/README.md) |
-| Subscriptions and filter polling | `ethers-providers` | `Provider.subscribe*`, `Provider.watch*` | [README](ethers-providers/README.md#pubsub-functionality) |
-| Batch JSON-RPC requests | `ethers-providers` | `batchRequest(...)`, `BatchRpcRequest` (`io.ethers.providers.types`) | [README](ethers-providers/README.md), [example][example-batch] |
-| Call simulation: `eth_callMany`, state and block overrides, access lists | `ethers-providers` | `Provider.call`, `Provider.callMany`, `Provider.createAccessList`; `StateOverride`, `BlockOverride` in `ethers-core` | [example][example-simulate] |
-| Tracing (`debug_trace*`) | `ethers-providers` | `Provider.traceCall`, `traceTransaction`, `traceBlock`; tracers in `io.ethers.core.types.tracers` | [example][example-simulate] |
-| Custom RPC middleware | `ethers-providers` | `Middleware` (`io.ethers.providers.middleware`) | [README](ethers-providers/README.md) |
-| Local Anvil node for tests (JVM-only) | `ethers-providers` | `AnvilProvider`, `AnvilBuilder` | KDoc of `AnvilProvider` |
-| **Smart contracts** | | | |
-| Generate type-safe contract bindings from JSON-ABI | `ethers-abigen-plugin` | `ethersAbigen { }` Gradle extension | [README](ethers-abigen-plugin/README.md), [example][example-erc20] |
-| ABI encoding / decoding, packed encoding, function selectors | `ethers-abi` | `AbiCodec`, `AbiFunction`, `AbiType` (`io.ethers.abi`) | [README](ethers-abi/README.md), [example][example-decoding] |
-| Hand-written structs, events and custom errors | `ethers-abi` | `ContractStruct`, `ContractEvent`, `CustomContractError` and their factories | [README](ethers-abi/README.md) |
-| Query, watch and subscribe to contract events | `ethers-abi` | `EventFilter`, `<Event>.filter(provider)` | [README](ethers-abi/README.md), [example][example-events] |
-| Decode reverts, panics and custom errors | `ethers-abi` | `ContractError`, `CustomErrorRegistry` (`io.ethers.abi.error`) | [README](ethers-abi/README.md) |
-| Multicall | `ethers-abi` | `Multicall3` (`io.ethers.abi.call`) | [example][example-multicall] |
-| ENS names, text records and avatars | `ethers-ens` | `EnsResolver`, `EnsMiddleware` (`io.ethers.ens`) | [README](ethers-ens/README.md) |
-| **Types and utilities** | | | |
-| Transaction types, decoding of raw transactions | `ethers-core` | `TxLegacy`, `TxAccessList`, `TxDynamicFee`, `TxBlob`, `TxSetCode`, `Authorization` (`io.ethers.core.types.transaction`) | [README](ethers-core/README.md) |
-| Addresses: checksum, `CREATE` / `CREATE2` computation | `ethers-core` | `Address.toChecksumString`, `Address.computeCreate`, `Address.computeCreate2` | [README](ethers-core/README.md) |
-| Unit conversion and gas price math | `ethers-core` | `EthUnit`, `GasUtils` (`io.ethers.core.utils`) | KDoc |
-| Hashing: keccak256, sha256, HMAC-SHA512 | `ethers-common` | `Hashing` (`io.ethers.crypto`) | [README](ethers-crypto/README.md) |
-| Hex, Base64 and Base58 codecs, `Result` type | `ethers-common` | `FastHex`, `FastBase64`, `Result` (`io.ethers.core`), `Base58` (`io.ethers.crypto`) | [README](ethers-core/README.md) |
-| RLP encoding / decoding | `ethers-rlp` | `RlpEncoder`, `RlpDecoder` (`io.ethers.rlp`) | [README](ethers-rlp/README.md) |
-| **Solana** | | | |
-| Solana RPC, transactions, signing and built-in program instructions | `ethers-solana` | `SolanaProvider`, `KeypairSigner` (`io.ethers.solana`) | [README](ethers-solana/README.md) |
-| Generate Solana program bindings from Anchor IDL | `ethers-abigen-plugin` | `ethersSolanaIdl { }` Gradle extension, backed by `ethers-solana-idl` | [README](ethers-abigen-plugin/README.md#solana-program-bindings) |
+**EVM**
 
-`ethers-common` and `ethers-rpc` are internal building blocks that the other modules expose transitively, so you never
-depend on them directly. More runnable code is in the [examples](examples/src/jvmSharedMain/kotlin/io/ethers/examples)
-module.
+- [ethers-providers](ethers-providers/README.md): `Provider` and `Middleware` for the eth, debug, txpool, net and web3
+  RPC namespaces: calls with state overrides, `eth_callMany`, tracing, filter polling, subscriptions, Anvil (JVM-only).
+- [ethers-core](ethers-core/README.md): EVM types: addresses (checksums, `CREATE`/`CREATE2`), all transaction types
+  including EIP-4844 and EIP-7702, signatures and signer recovery, overrides, tracers, unit and gas conversion.
+- [ethers-abi](ethers-abi/README.md): ABI encoding and decoding, contract calls and deployments, event filters, revert
+  and custom error decoding, `Multicall3`, and EIP-712 typed data hashing and signing.
+- [ethers-signers](ethers-signers/README.md): the `Signer` interface; signs transactions, EIP-191 messages and hashes
+  with a private key or BIP-39 mnemonic. EIP-712 typed data: see ethers-abi. Signature recovery: see ethers-core.
+- [ethers-signers-gcp](ethers-signers-gcp/README.md): a `Signer` backed by a Google Cloud KMS key. JVM and Android only.
+- [ethers-crypto](ethers-crypto/README.md): secp256k1 signing and key recovery, BIP-32 HD keys, BIP-39 mnemonics.
+  Keccak-256, SHA-256 and EIP-191 message hashing are in ethers-common.
+- [ethers-rlp](ethers-rlp/README.md): RLP encoding and decoding.
+- [ethers-ens](ethers-ens/README.md): ENS forward and reverse resolution, text records, avatars, wildcard and
+  CCIP-Read resolution, and a middleware that accepts ENS names in call requests.
 
-## 📦 Structure
+**Solana**
 
-Code is structured into multiple modules, each categorized by its purpose. Below is a brief overview of each module. For
-a more in-depth explanation, please refer to the individual module's *README.md*.
+- [ethers-solana](ethers-solana/README.md): Ed25519 signing, PDAs, legacy/v0/v1 transactions, JSON-RPC and WebSocket
+  subscriptions, System/SPL Token/Token-2022 instructions, and the runtime used by generated program bindings.
 
-- **[abi][abi-module]**: Provides ABI primitives with encoding/decoding logic for all types supported by the EVM,
-  contract calls, events and custom errors, `Multicall3`, and **EIP-712** typed data hashing and signing
-  (`io.ethers.abi.eip712`).
+**Code generation**
 
-- **[abigen][abigen-module]**: Code for generating type-safe smart contract bindings from JSON-ABI files.
+- [ethers-abigen-plugin](ethers-abigen-plugin/README.md): Gradle plugin generating contract wrappers from JSON-ABI files
+  or a Foundry project, and Solana program bindings from Anchor IDL files.
+- [ethers-abigen](ethers-abigen/README.md): the contract wrapper generator behind the plugin, also usable from the
+  command line. JVM build-time tool.
+- [ethers-solana-idl](ethers-solana-idl/README.md): the Solana IDL reader and bindings generator behind the plugin.
+  JVM build-time tool.
 
-- **[abigen-plugin][abigen-plugin-module]**: Gradle plugin for generating smart contract bindings during the build
-  process.
+**Internal building blocks** (transitive: you do not depend on them directly)
 
-- **[core][core-module]**: Contains optimized base types.
+- [ethers-common](ethers-common/README.md): `Result`, hex/Base64/Base58 codecs, hashing (keccak-256, EIP-191, SHA-256,
+  HMAC-SHA512) and JSON helpers, in packages `io.ethers.core` and `io.ethers.crypto`.
+- [ethers-rpc](ethers-rpc/README.md): chain-agnostic JSON-RPC client over HTTP and WebSocket, request batching and
+  subscriptions, in package `io.ethers.providers`.
+- [logger](logger/README.md): logging extensions over kotlin-logging used inside the library.
 
-- **[crypto][crypto-module]**: Includes cryptographic utilities for signing and verifying **ECDSA** signatures on the
-  **secp256k1** curve.
-
-- **[ens][ens-module]**: Full support for **ENS** names and avatars, with wildcard resolution and offchain resolution
-  via CCIP-Read. `EnsResolver` resolves explicitly with typed errors, while `EnsMiddleware` is a
-  `Middleware` layer that accepts an ENS name anywhere a call request is expected.
-
-- **[providers][providers-module]**: Logic for interacting with **JSON-RPC API** using various transports (**HTTP**,
-  **WebSocket**).
-
-- **[rlp][rlp-module]**: Handles the encoding and decoding of RLP.
-
-- **[signers][signers-module]**: Code for transaction/message signing, allowing multiple signing key sources:
-  `hardware wallet`, `mnemonic` or `raw private key`. Signing of EIP-712 typed data is in the **abi** module.
-
-- **[signers-gcp][signers-gcp-module]**: Signer backed by **Google Cloud KMS**. JVM-only.
-
-- **[solana][solana-module]**: Solana support: Ed25519 signing, transactions, program instructions, JSON-RPC and
-  WebSocket subscriptions.
-
-- **solana-idl**: Code for generating type-safe Solana program bindings from IDL files. JVM-only, used through the
-  **abigen-plugin**.
-
-- **[logger][logger-module]**: Lightweight logging facade used across the other modules.
-
-- **common**, **rpc**: Internal building blocks (hashing, hex codecs, `Result`; JSON-RPC client and batching), exposed
-  transitively by the modules above.
+[ethers-bom](ethers-bom/README.md) aligns the versions of all artifacts (see Quickstart). Runnable examples are indexed
+in [examples/README.md](examples/README.md).
 
 ## 🙋‍♂️ Contributing
 
@@ -265,42 +222,3 @@ This library has been made possible thanks to the inspiration provided by the fo
 
 [pr-checks-workflow]: https://github.com/Kr1ptal/ethers-kt/blob/master/.github/workflows/pull-request-checks.yml
 
-[abi-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/ethers-abi/
-
-[abigen-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/ethers-abigen/
-
-[abigen-plugin-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/ethers-abigen-plugin/
-
-[core-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/ethers-core/
-
-[crypto-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/ethers-crypto/
-
-[ens-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/ethers-ens/
-
-[providers-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/ethers-providers/
-
-[rlp-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/ethers-rlp/
-
-[signers-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/ethers-signers/
-
-[signers-gcp-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/ethers-signers-gcp/
-
-[logger-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/logger/
-
-[solana-module]: https://github.com/Kr1ptal/ethers-kt/blob/master/ethers-solana/
-
-[example-eip712-seaport]: https://github.com/Kr1ptal/ethers-kt/blob/master/examples/src/jvmSharedMain/kotlin/io/ethers/examples/eip712/EIP712SeaportOrderSigning.kt
-
-[example-eip712-custom]: https://github.com/Kr1ptal/ethers-kt/blob/master/examples/src/jvmSharedMain/kotlin/io/ethers/examples/eip712/EIP712CustomStructSigning.kt
-
-[example-batch]: https://github.com/Kr1ptal/ethers-kt/blob/master/examples/src/jvmSharedMain/kotlin/io/ethers/examples/batchrequests/BatchRequests.kt
-
-[example-simulate]: https://github.com/Kr1ptal/ethers-kt/blob/master/examples/src/jvmSharedMain/kotlin/io/ethers/examples/batchrequests/SimulateBlockTransactions.kt
-
-[example-multicall]: https://github.com/Kr1ptal/ethers-kt/blob/master/examples/src/jvmSharedMain/kotlin/io/ethers/examples/batchrequests/Multicall.kt
-
-[example-erc20]: https://github.com/Kr1ptal/ethers-kt/blob/master/examples/src/jvmSharedMain/kotlin/io/ethers/examples/abi/TransferERC20.kt
-
-[example-decoding]: https://github.com/Kr1ptal/ethers-kt/blob/master/examples/src/jvmSharedMain/kotlin/io/ethers/examples/datadecoding/DataDecoding.kt
-
-[example-events]: https://github.com/Kr1ptal/ethers-kt/blob/master/examples/src/jvmSharedMain/kotlin/io/ethers/examples/tokenswapwitheventlistening/TokenSwapWithEventListening.kt

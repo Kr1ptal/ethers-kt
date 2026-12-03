@@ -1,18 +1,70 @@
 # ethers-ens
 
-Support for [ENS](https://docs.ens.domains/) name resolution, reverse resolution, text records, and avatars —
-including [wildcard resolution (ENSIP-10)](https://docs.ens.domains/ens-improvement-proposals/ensip-10-wildcard-resolution)
-and [CCIP-Read offchain resolution (ERC-3668)](https://eips.ethereum.org/EIPS/eip-3668).
+Support for [ENS](https://docs.ens.domains/) name resolution, reverse resolution, text records and avatars, including
+[wildcard resolution (ENSIP-10)](https://docs.ens.domains/ens-improvement-proposals/ensip-10-wildcard-resolution)
+and [CCIP-Read offchain resolution (ERC-3668)](https://eips.ethereum.org/EIPS/eip-3668). Package `io.ethers.ens`.
+Pure common code, so it runs on every target the library supports. Add it as its own dependency; it builds on
+ethers-providers and ethers-abi, which it brings in transitively.
 
-The module has two entry points.
+## Features
 
-The snippets below use the blocking `buildAwait`/`sendAwait` terminals, which exist only on JVM and Android. From
-common code, or from any coroutine, call the suspending `build()`/`send()` instead - everything else is identical.
+- **Forward resolution**: `EnsResolver.resolveAddress(name)`, with wildcard resolution and CCIP-Read offchain lookups
+  (nested lookups are limited by the `ccipLookupLimit` constructor argument, default 4).
+- **Reverse resolution**: `EnsResolver.resolveEnsName(address)`, verified by resolving the name forward again.
+- **Text records**: `EnsResolver.resolveText(name, key)`.
+- **Avatars** (ENSIP-12): `EnsResolver.resolveAvatar(name)` / `resolveAvatar(address)` return a URL; `https` and `data`
+  URIs are returned as-is, `ipfs` URIs are rewritten to a gateway, and ERC-721 / ERC-1155 NFT avatars are checked for
+  ownership and resolved through the token's metadata.
+- **ENS-name account reads**: `EnsResolver.getBalance`, `getCode`, `getTransactionCount` and `getStorage` take a name in
+  place of an `Address`.
+- **ENS names in call requests**: `EnsMiddleware` is a `Middleware` layer that accepts an `EnsCallRequest` in `call`,
+  `estimateGas`, `createAccessList`, `fillTransaction`, `traceCall`, `callMany` and `traceCallMany`. Build the request
+  with `EnsCallRequest(name) { ... }`, `CallRequest.toEns(name)`, or `ensRequest.copy { ... }`.
+- **Resolution cache**: `EnsNameCache` (default `TtlEnsNameCache`, 5 minute ttl via `EnsNameCache(ttl = ...)`), or your
+  own thread-safe implementation passed to `EnsResolver`.
+- **Typed errors**: every `EnsResolver` request fails with an `EnsResolver.Error` subclass (e.g. `UnknownEnsName`,
+  `UnknownResolver`, `CcipCallFailed`, `AvatarParsing`). `EnsMiddleware` wraps it in an `RpcError` with code
+  `EnsMiddleware.CODE_ENS_RESOLUTION_FAILED`.
+- **Name normalization and hashing**: `EnsNormalize.normalize(name)` (ENSIP-15, package `io.ethers.ens.normalize`,
+  throwing `InvalidLabelException` on an invalid name), `NameHash.nameHash(name)` and
+  `NameHash.dnsEncode(name)`.
+- **Contract bindings**: generated wrappers `EnsRegistry`, `ExtendedResolver` (incl. the `OffchainLookup` error),
+  `ERC721` and `ERC1155`, usable directly.
+- **Networks**: the registry address is built in for Ethereum mainnet, Sepolia, Goerli, Rinkeby and Ropsten, picked by
+  the provider's chain id. On other chains pass `registryAddress` to the `EnsResolver` constructor.
 
-## `EnsResolver` — explicit resolution
+## Two entry points
 
-Use this when you want to resolve something and care about *why* it failed. Errors are typed as
-`EnsResolver.Error`.
+The module has two entry points. Errors are values, as everywhere in the library: sending a request returns a
+`Result`, and `unwrap()` throws on failure.
+
+**`EnsResolver`: explicit resolution.** Use it when you want to resolve something and care about *why* it failed,
+since errors are typed as `EnsResolver.Error`. Its ENS-name overloads cover the account-scoped RPC methods, which take
+a bare `Address` and so cannot be intercepted by a middleware.
+
+**`EnsMiddleware`: ENS names in call requests.** Use it to pass a name anywhere a call request is accepted. It is a
+real `Middleware` layer, so it composes with other layers and can be used as a drop-in provider. `EnsCallRequest` is
+immutable, like `CallRequest`. The recipient is always the ENS name: any `to` set on the wrapped request is replaced by
+the resolved address. Use a plain `CallRequest` to target a raw address. Requests that are not an `EnsCallRequest` pass
+through untouched.
+
+Things to know about `EnsMiddleware`:
+
+- `Middleware` fixes the error type to `RpcError`, so an ENS failure arrives as an `RpcError` with code
+  `EnsMiddleware.CODE_ENS_RESOLUTION_FAILED` and the typed `EnsResolver.Error` as its `cause`. Reach for
+  `EnsResolver` directly when you need the typed error.
+- In the batch methods (`callMany`, `traceCallMany`) every name resolves concurrently: a batch exists to save round
+  trips, and resolving names one after another in front of it would cost more than it saves. A name that cannot be
+  resolved fails the **whole batch** rather than becoming one failed entry: per-entry failures are reported as
+  `CallFailedError`, which carries only a string, and an unresolvable name is bad input rather than an execution
+  result.
+- Passing an `EnsCallRequest` to a provider that is not wrapped in `EnsMiddleware` throws an `IllegalStateException`
+  naming the fix, rather than silently sending a call with no recipient.
+
+## 💻 Example
+
+The snippet uses the blocking `buildAwait`/`sendAwait` terminals, which exist only on JVM and Android. From common code,
+or from any coroutine, call the suspending `build()`/`send()` instead; everything else is identical.
 
 ```kotlin
 val provider = Provider.builder("<URL>").buildAwait().unwrap()
@@ -22,59 +74,26 @@ val address = ens.resolveAddress("vitalik.eth").sendAwait().unwrap()
 val twitter = ens.resolveText("vitalik.eth", "com.twitter").sendAwait().unwrap()
 val name = ens.resolveEnsName(address).sendAwait().unwrap()
 val avatar = ens.resolveAvatar("vitalik.eth").sendAwait().unwrap()
-```
-
-It also offers ENS-name overloads for the account-scoped RPC methods, which take a bare `Address` and so cannot
-be intercepted:
-
-```kotlin
 val balance = ens.getBalance("vitalik.eth", BlockId.LATEST).sendAwait().unwrap()
-val code = ens.getCode("vitalik.eth", BlockId.LATEST).sendAwait().unwrap()
-```
 
-Resolutions are cached for 5 minutes by default. Pass `EnsNameCache(ttl = ...)` to change the ttl, or your own
-`EnsNameCache` implementation (e.g. a size-bounded or shared cache) to replace it entirely. Implementations must be
-thread-safe.
-
-## `EnsMiddleware` — ENS names in call requests
-
-Use this when you want to pass a name anywhere a call request is accepted. It is a real `Middleware` layer, so
-it composes with other layers and can be used as a drop-in provider.
-
-```kotlin
-val provider = EnsMiddleware(Provider.builder("<URL>").buildAwait().unwrap())
-
-val result = provider
+// or: ENS names wherever a call request is accepted
+val ensProvider = EnsMiddleware(provider, ens)
+val result = ensProvider
     .call(EnsCallRequest("vitalik.eth") { data = callData }, BlockId.LATEST)
     .sendAwait()
     .unwrap()
 ```
 
-`EnsCallRequest` is immutable, like `CallRequest`. Build it with a lambda, which configures a `CallRequest.Builder`,
-or by wrapping a request you already have:
+## More
 
-```kotlin
-EnsCallRequest("vitalik.eth") { data = callData }       // builder lambda
-CallRequest { data = callData }.toEns("vitalik.eth")    // wrap an existing request
-ensRequest.copy { value = amount }                      // derive a changed copy
-```
-
-The recipient is always the ENS name: any `to` set on the wrapped request is replaced by the resolved address. Use
-a plain `CallRequest` to target a raw address.
-
-Supported on `call`, `estimateGas`, `createAccessList`, `fillTransaction`, `traceCall`, `callMany` and
-`traceCallMany`. Requests that are not an `EnsCallRequest` pass through untouched.
-
-Two things to know:
-
-- `Middleware` fixes the error type to `RpcError`, so an ENS failure arrives as an `RpcError` with code
-  `EnsMiddleware.CODE_ENS_RESOLUTION_FAILED` and the typed `EnsResolver.Error` as its `cause`. Reach for
-  `EnsResolver` directly when you need the typed error.
-- In the batch methods (`callMany`, `traceCallMany`) every name resolves concurrently — a batch exists to save
-  round trips, and resolving names one after another in front of it would cost more than it saves. A name that
-  cannot be resolved fails the **whole batch**, rather than becoming one failed entry: per-entry failures are
-  reported as `CallFailedError`, which carries only a string, and an unresolvable name is bad input rather than
-  an execution result.
-
-Passing an `EnsCallRequest` to a provider that is not wrapped in `EnsMiddleware` throws an `IllegalStateException`
-naming the fix, rather than silently sending a call with no recipient.
+- [EnsResolverIntegrationTest.kt](src/jvmSharedTest/kotlin/io/ethers/ens/EnsResolverIntegrationTest.kt): resolution,
+  text records, avatars and offchain names against mainnet.
+- [EnsMiddlewareTest.kt](src/commonTest/kotlin/io/ethers/ens/EnsMiddlewareTest.kt),
+  [EnsMiddlewareBatchTest.kt](src/commonTest/kotlin/io/ethers/ens/EnsMiddlewareBatchTest.kt): `EnsMiddleware`, incl.
+  `callMany` / `traceCallMany`.
+- [EnsCallRequestTest.kt](src/commonTest/kotlin/io/ethers/ens/EnsCallRequestTest.kt): building `EnsCallRequest`
+  (builder lambda, `toEns`, `copy`).
+- [EnsResolverAccountTest.kt](src/commonTest/kotlin/io/ethers/ens/EnsResolverAccountTest.kt): `getBalance` and the other
+  ENS-name account reads; [EnsNameCacheTest.kt](src/commonTest/kotlin/io/ethers/ens/EnsNameCacheTest.kt): the cache.
+- Related: [ethers-providers](../ethers-providers/README.md) (`Provider`, `Middleware`),
+  [ethers-abi](../ethers-abi/README.md) (contract calls).

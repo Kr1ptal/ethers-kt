@@ -10,12 +10,7 @@ import io.ethers.abi.eip712.EIP712TypedData
  * via [StructFactory].
  *
  * This interface represents smart contract struct types that can be encoded/decoded to/from ABI tuples.
- * Implementations are typically generated automatically by the ethers-abigen module, but can also be written by hand:
- * implement this interface on a class, and [StructFactory] on its companion object.
- *
- * Any struct can be signed as EIP-712 typed data, see [toEIP712TypedData]. Its EIP-712 type name is
- * [AbiType.Struct.name], which defaults to the simple name of the class and can be set to any string via the
- * [AbiType.Struct] constructors taking a `name`.
+ * Implementations are typically generated automatically by the ethers-abigen module.
  *
  * @see StructFactory for creating instances from tuple data
  */

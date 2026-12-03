@@ -4,32 +4,34 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-ethers-kt is an async, high-performance Kotlin library for interacting with EVM-based blockchains. It targets JVM and Android platforms.
+ethers-kt is an async, high-performance Kotlin Multiplatform library for interacting with EVM-based blockchains and Solana. It targets JVM, Android, iOS and macOS.
 
 ## Module Structure
 
-The codebase is divided into several modules, each with a specific purpose:
+- **ethers-abi**: ABI codec, contract calls, events, errors, Multicall3, EIP-712
+- **ethers-abigen**: contract wrapper generator from JSON-ABI (JVM build-time tool)
+- **ethers-abigen-plugin**: Gradle plugin running abigen and the Solana IDL generator
+- **ethers-bom**: bill of materials (`java-platform`)
+- **ethers-common**: `Result`, hex/Base64/Base58 codecs, hashing, JSON helpers
+- **ethers-core**: EVM data types, transactions, signatures, overrides, tracers
+- **ethers-crypto**: secp256k1, BIP-32, BIP-39
+- **ethers-ens**: ENS resolution, text records, avatars
+- **ethers-providers**: EVM `Provider` and `Middleware` (eth, debug, txpool, net, web3), Anvil
+- **ethers-rlp**: RLP encoding and decoding
+- **ethers-rpc**: chain-agnostic JSON-RPC transport, batching, subscriptions
+- **ethers-signers**: `Signer`, private key and mnemonic signers
+- **ethers-signers-gcp**: Google Cloud KMS signer (JVM and Android)
+- **ethers-solana**: Solana keys, transactions, RPC, programs
+- **ethers-solana-idl**: Solana program bindings generator from IDL (JVM build-time tool)
+- **logger**: internal logging extensions
+- **examples**: runnable examples, indexed in `examples/README.md`
 
-- **ethers-abi**: ABI encoding/decoding for EVM types, contract calls, events, custom errors, `ContractStruct`, `Multicall3`, and EIP-712 typed data hashing/signing (`io.ethers.abi.eip712`, including the `Signer.signTypedData` extension)
-- **ethers-abigen**: Code for generating type-safe smart contract bindings from JSON-ABI files
-- **ethers-abigen-plugin**: Gradle plugin for generating smart contract and Solana program bindings during build
-- **ethers-common**: Shared primitives exposed transitively by the other modules: `Hashing` (keccak256, EIP-191 `hashMessage`), `FastHex`, `Base58`, `Result`
-- **ethers-core**: Optimized base types: `Address`, `Bytes`, `Hash`, `Signature`, transaction types, tracers, units
-- **ethers-crypto**: secp256k1 ECDSA signing/recovery, BIP-32 and BIP-39
-- **ethers-ens**: Support for ENS names and avatars
-- **ethers-providers**: `Provider` and `Middleware` for the JSON-RPC API over HTTP and WebSocket
-- **ethers-rlp**: Encoding and decoding of RLP
-- **ethers-rpc**: JSON-RPC client, request batching and subscriptions that `ethers-providers` and `ethers-solana` build on
-- **ethers-signers**: `Signer` for transaction and message (EIP-191) signing, with private key and mnemonic key sources. EIP-712 signing is in `ethers-abi`, which depends on this module
-- **ethers-signers-gcp**: Google Cloud KMS signer (JVM-only)
-- **ethers-solana**: Solana signing, transactions, program instructions, JSON-RPC and subscriptions
-- **ethers-solana-idl**: Generator of Solana program bindings from IDL files (JVM-only)
-- **examples**: Sample code demonstrating the library's usage
-- **logger**: Logging utilities
+[AGENTS.md](AGENTS.md) maps each module's features and entry points.
 
-To find which module and package a feature lives in, use the "Where to find things" table in `README.md`. When adding a
-user-facing feature, add it to that table and to the module's `README.md`. If its entry point is in a different module
-than the type it extends (like `Signer.signTypedData`), also mention it in the KDoc of that type.
+When adding or changing a user-facing feature, update the module's `README.md` Features list and its `AGENTS.md`
+entry; update the root `README.md` only if the module's one-line summary changes. If the entry point lives in a
+different module than the type it extends (like `Signer.signTypedData` in ethers-abi), mention it in the README of the
+module where a reader would look.
 
 ## Kotlin Multiplatform Structure
 
@@ -150,7 +152,7 @@ The library generates type-safe Kotlin bindings from contract ABIs:
 Multiple options for transaction signing:
 - Raw private keys
 - Mnemonic seed phrases (BIP-39)
-- Hardware wallets
+- Google Cloud KMS keys (`ethers-signers-gcp`)
 
 ## Testing Approach
 

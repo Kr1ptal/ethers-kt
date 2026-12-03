@@ -1,13 +1,115 @@
 # ethers-solana
 
-Solana support for ethers-kt on JVM (Java 11+), Android, iOS, and macOS. Add
-`io.kriptal.ethers:ethers-solana` using the matching ethers BOM version. This new module is part of the next
-library publication; it is not included in previously released BOMs. Within this repository use
-`implementation(project(":ethers-solana"))`.
+Solana support for ethers-kt on JVM (Java 11+), Android, iOS, and macOS: keys and signing, transactions of every
+version, the full JSON-RPC and WebSocket API, built-in program instructions, and the runtime that IDL-generated
+program bindings use. Depend on `io.kriptal.ethers:ethers-solana` directly (published since 2.2.0, versioned by the
+ethers BOM); within this repository use `implementation(project(":ethers-solana"))`. Packages live under
+`io.ethers.solana`.
 
-The module depends on `ethers-rpc` and `ethers-common`, the chain-agnostic layers, and reuses their
-HTTP/WebSocket clients, request batching, errors, and coroutine/blocking/future execution APIs. It pulls
-in no EVM module, so nothing Ethereum-specific is transitive.
+The module builds on `ethers-rpc` and `ethers-common`, the chain-agnostic layers, and reuses their HTTP/WebSocket
+clients, request batching, errors, and coroutine/blocking/future execution APIs. It pulls in no EVM module, so
+nothing Ethereum-specific is transitive.
+
+## Features
+
+### Keys, addresses and signing
+
+- **Keys and signing**: Ed25519 key pairs with `KeypairSigner` (`random`, `fromSeed`, `fromSecretKey`), the
+  `SolanaSigner` interface for other key sources, and `SolanaAddress.verify` for detached signatures.
+- **Addresses and derivation**: `SolanaAddress`, `SolanaSignature`, `SolanaBlockhash` (base58, fixed length); PDAs
+  with `SolanaAddress.findProgramAddress` / `createProgramAddress` (returns `ProgramDerivedAddress` with its bump),
+  `findAssociatedTokenAddress`, `createWithSeed`, and `isOnCurve`. Well-known program IDs are in `Programs`.
+- **Binary values**: immutable `SolanaBytes` with explicit base58, base64 and hex encodings. See
+  [Binary values](#binary-values).
+
+### Transactions
+
+- **Every transaction version**: `SolanaTxLegacy`, `SolanaTxV0` (address lookup tables) and `SolanaTxV1`
+  (SIMD-0385, 4096-byte envelopes, inline `SolanaTransactionConfig`), behind `SolanaTransactionUnsigned` and the
+  read-only `SolanaTransaction` interface. See [Transaction types and signing](#transaction-types-and-signing) and
+  [V1 transactions](#v1-transactions).
+- **Transaction requests**: the immutable `SolanaTransactionRequest` builder (fee payer, blockhash, instructions,
+  compute-unit limit/price, priority fee, heap size, `durableNonce`). `compile` picks legacy or v0, whichever is
+  smaller, and selects lookup tables automatically; `compileLegacy`, `compileV0` and `compileV1` choose explicitly.
+  See [Durable-nonce requests](#durable-nonce-requests).
+- **Multi-party signing**: `sign`, `signingBuilder`, `SolanaTransactionSigned.Builder` (`addSignature`,
+  `missingSigners`, `serializePartial` / `deserializePartial`) for collecting signatures offline.
+- **Encoding and decoding**: `serializeMessage`, `serialize`, `serializeForSimulation`, `toBase64`, and their
+  `deserialize`/`fromBase64` counterparts; every decoder returns `Result<_, SolanaTransactionError>`.
+- **Inspection and rebuilding**: compute budget of any transaction (`computeUnitLimit`, `computeUnitPrice`,
+  `priorityFee`, `heapSize`, `loadedAccountsDataSizeLimit`), `estimateFee`, `resolveAccounts` to turn indices into
+  `AccountMeta`s, and `toRequest` / `SolanaApi.decompileTransaction` to turn any transaction back into a request.
+- **Address lookup tables**: `AddressLookupTableAccount.decode`, `SolanaApi.getAddressLookupTable`, and the
+  `AddressLookupTableProgram` instructions. See [Lookup-table management](#lookup-table-management).
+
+### RPC, submission and subscriptions
+
+- **Provider**: `SolanaProvider` (built with `SolanaProvider.builder(url)` or `builder(SolanaCluster.DEVNET)`)
+  implements `SolanaApi`, every documented Solana JSON-RPC method, with a per-call or default `Commitment` and the
+  option types `SolanaReadConfig`, `SolanaAccountConfig` (`DataSlice`), `SolanaSendConfig`, `SolanaSimulationConfig`.
+  Wrap it by delegation to add behaviour. See [Composing the provider](#composing-the-provider).
+- **Filling and simulating**: `SolanaApi.fillTransaction` completes a request (latest blockhash, compute-unit price
+  from `getRecentPrioritizationFees`, compute-unit limit from simulation) and compiles it; `simulateTransaction`
+  accepts signed or unsigned transactions, raw bytes, or a request.
+- **Submit and confirm**: `sendTransaction` returns a `PendingSolanaTransaction`; `confirmation()` (or
+  `awaitConfirmation` / `confirmationAsync` on JVM) waits for a commitment and reports blockhash expiry or an
+  invalidated durable nonce. See [Submitting and confirming](#submitting-and-confirming).
+- **Reading transactions and blocks**: `getTransaction` returns `SolanaRPCTransaction`, which decodes every version
+  (including unknown ones as `SolanaTxType.Unsupported`) with typed `SolanaRPCTransactionMeta`, `TransactionError`
+  and `InstructionError`; `toSignedTransaction` rebuilds the signable form. See
+  [Reading transactions from RPC](#reading-transactions-from-rpc).
+- **Subscriptions**: `subscribeAccount`, `subscribeProgram`, `subscribeLogs`, `subscribeSignature`, `subscribeSlot`,
+  `subscribeRoot`, `subscribeBlock`, `subscribeSlotsUpdates` and `subscribeVote`. See
+  [Subscriptions and configuration](#subscriptions-and-configuration).
+- **Batching**: shared `batchRequest` / `BatchRpcRequest` from ethers-rpc. See [Request batching](#request-batching).
+
+### Built-in programs (`io.ethers.solana.instruction`)
+
+- **System**: `SystemProgram` transfers, account creation, allocate/assign (also with seed), and nonce accounts.
+  See [Memos, seeded accounts, and signature verification](#memos-seeded-accounts-and-signature-verification).
+- **Tokens**: `TokenProgram` and `Token2022Program` (checked transfers, approvals, mint/burn, initialization,
+  authorities, freeze/thaw, `syncNative`), `TokenAccount` / `TokenMint` decoding with `AccountInfo.toTokenAccount`,
+  and `AssociatedTokenProgram` (including idempotent creation). See [Token instructions](#token-instructions) and
+  [Idempotent associated token accounts](#idempotent-associated-token-accounts).
+- **Others**: `ComputeBudgetProgram`, `AddressLookupTableProgram`, `MemoProgram`, and the signature-verification
+  programs `Ed25519Program` and `Secp256k1Program`.
+- **Custom instructions**: `Instruction(programId, keys, data)` with `AccountMeta`, an open class that typed
+  instructions extend. See [Custom and typed instructions](#custom-and-typed-instructions).
+
+### Program data: accounts, instructions, events and errors
+
+These are the runtime of IDL-generated bindings, and usable by hand.
+
+- **Borsh codec** (`io.ethers.solana.codec`): `BorshReader`, `BorshWriter`, `SolanaCodec`, `SolanaOption`,
+  `SolanaDiscriminator`, with failures as `SolanaDecodeError`.
+- **Accounts**: `SolanaAccountFactory` decodes, encodes and builds `getProgramAccounts` filters for one account type;
+  `fetch` / `watch` return `SolanaAccount<T>` or a `SolanaAccountError`, `SolanaAccountFilter` queries and subscribes
+  to all accounts of a type, `SolanaAccountSelection` fetches only some fields through a data slice, and
+  `SolanaAccountDecoder.decodeAccount(s)` decodes any account of a program. See
+  [Typed account results](#typed-account-results).
+- **Instructions**: `SolanaInstructionDescriptor` encodes and decodes instruction data, `SolanaAccountsReader` assigns
+  account roles, `SolanaRPCTransaction.executedInstructions` lists top-level and inner instructions with their
+  `InstructionPosition`, and `decodeInstructions` decodes those of one program. `SolanaAccountResolver` derives the
+  accounts an IDL describes. See [Resolving instruction accounts](#resolving-instruction-accounts).
+- **Events**: `eventRecords` extracts emitted events (logs and Anchor self-CPI events) from a transaction, a
+  simulation or a logs notification; `decodeEvents` and `SolanaEventDecoder` decode them, and `SolanaEventFilter`
+  subscribes to one event type.
+- **Errors and return data**: `programFailure` attributes a custom program error to the program that raised it,
+  `SolanaProgramErrorDecoder` maps its code to a `SolanaProgramError`, and `decodeReturn` decodes instruction return
+  data.
+- **JSON form**: `SolanaJsonSerializer` and `SolanaJson` give program values a lossless JSON form. See
+  [JSON form of IDL values](#json-form-of-idl-values).
+
+### Utilities and platforms
+
+- **Units**: `SolUnit` (`MICRO_LAMPORT`, `LAMPORT`, `SOL`). See [Unit conversion](#unit-conversion).
+- **Errors as values**: building, decoding and RPC calls return `io.ethers.core.Result`; typed errors include
+  `SolanaTransactionError`, `SolanaDecodingError`, `SolanaDecodeError` and `PendingSolanaTransaction.Error`.
+- **Apple platforms**: `NSData` overloads of the byte-heavy entry points (keys, signing, PDA derivation, transaction
+  and account decoding).
+
+Generated, type-safe program bindings come from Anchor IDLs through `ethers-solana-idl` and the `ethersSolanaIdl`
+extension of the Gradle plugin; see [More](#more).
 
 ## Kotlin
 
@@ -139,19 +241,21 @@ Protocol-specific components such as `AccountMeta`, `MessageInstruction`, `Inner
 val transaction = provider.getTransaction(signature).send().unwrap() // SolanaRPCTransaction?
 if (transaction != null) {
     val type = transaction.type // Legacy, V0, V1, or Unsupported(version); never null
-    val signatures = transaction.signatures // List<SolanaSignature>
-    val message = transaction.message // SolanaRPCMessage
-    val accounts = message.accountKeys // List<SolanaAddress>
+    val signatures = transaction.transaction.signatures // List<SolanaSignature>
+    val message = transaction.transaction.message // SolanaRPCMessage
+    val accounts = transaction.accounts // List<SolanaAddress>, same as message.accountKeys
     val instructionData = message.instructions.firstOrNull()?.data // SolanaBytes?
     val fee = transaction.meta?.fee // BigInteger? (lamports)
     val extra = transaction.otherFields // fields introduced by newer validators
 }
 ```
 
-`SolanaRPCTransaction` is deliberately separate from the signable transaction hierarchy. Its `slot`, `blockTime`,
-and `type` are exposed directly, alongside `signatures` and `message`. The message contains typed
-fields: account addresses, blockhash, header, instructions, and lookup tables. The nested `transaction` payload
-remains available for compatibility and preserves the RPC JSON structure. `meta` is a
+`SolanaRPCTransaction` is deliberately separate from the signable transaction hierarchy, but implements the
+read-only `SolanaTransaction` interface, so `header`, `accounts`, `recentBlockhash`, `instructions` and
+`addressLookupTables` read the same as on a built transaction. Its `slot`, `blockTime`, and `type` are exposed
+directly; `signatures` and `message` live in the nested `transaction` payload, which preserves the RPC JSON
+structure. The message contains typed fields: account addresses, blockhash, header, instructions, and lookup
+tables. `meta` is a
 `SolanaRPCTransactionMeta` with typed fees, balances, token balances, logs, inner instructions, loaded addresses,
 return data, rewards, compute/cost units, and extensible errors (including instruction indices and custom codes).
 Instruction and return data are decoded to `SolanaBytes`. Compiled instruction `accounts` are integer indices.
@@ -263,7 +367,8 @@ pending.confirmationAsync()      // CompletableFuture
 
 A transaction that lands and then fails on chain is returned, not raised - it was included, and
 `SignatureStatus.err` says why it failed. Only never landing is an error: `Expired` when the blockhash
-is gone, `TimedOut` when there was no blockhash to prove it. A submission the node rejects fails at
+is gone, `NonceInvalidated` when a durable-nonce transaction's nonce has advanced, `TimedOut` when there
+was no blockhash to prove it, and `Rpc` when status polling itself failed. A submission the node rejects fails at
 `send()` as any other RPC call does, so there is no transaction to track.
 
 Submission options mirror the RPC's own:
@@ -321,7 +426,10 @@ When constructing a `WsClient` directly, set
 take the stream name first (for example, `arrayOf("slot")`); the descriptor converts it into Solana's
 RPC method and removes the name from the wire parameters. Ethereum remains the default for other clients.
 
-Streams cover accounts, program accounts (data-size/memcmp filters), logs, signatures, slots, and roots.
+Streams cover accounts, program accounts (data-size/memcmp filters), logs, signatures, slots, roots, blocks,
+slot updates, and votes. Block and vote streams are unstable and only served by validators started with
+`--rpc-pubsub-enable-block-subscription` / `--rpc-pubsub-enable-vote-subscription`, which most public endpoints
+are not.
 Signature streams return `ContextValue<SignatureNotification>`: `context` contains the slot and optional
 API version, while `value` is an optional `Received` event followed by a terminal `Status(err)` event.
 The stream closes after the status event. Read queued events
@@ -382,7 +490,7 @@ large values; transaction instruction types validate unsigned amounts, while RPC
 
 IDL-generated account types provide `fetch`, `watch`, and `filter` helpers. A successful result contains
 `SolanaAccount<T>` with non-null decoded data, raw account information, address, and slot context.
-`MaybeSolanaAccount` and `MissingSolanaAccount` have been replaced with explicit result failures:
+An account that cannot be returned is an explicit result failure:
 
 - `SolanaAccountError.Missing` retains the requested address and slot context.
 - `SolanaAccountError.Decode` retains the address, slot context, raw account information, and decode error,
@@ -682,10 +790,14 @@ Reference: [sol4k a166edd854a7198553fdafe9a5051a400d70b121](https://github.com/s
 | Batch unrelated calls into one round trip | `batchRequest`, `BatchRpcRequest` (shared with EVM) |
 | Additional WebSocket support | `subscribeAccount`, `subscribeProgram`, `subscribeLogs`, `subscribeSignature`, `subscribeSlot`, `subscribeRoot`, `subscribeBlock`, `subscribeSlotsUpdates`, `subscribeVote` |
 
-RPC coverage: `getAccountInfo`, `getBalance`, `getEpochInfo`, `getFeeForMessage`, `getHealth`, `getIdentity`,
-`getLatestBlockhash`, `getMinimumBalanceForRentExemption`, `getMultipleAccounts`, `getRecentPrioritizationFees`,
-`getSignaturesForAddress`, `getTokenAccountBalance`, `getTokenSupply`, `getTransaction`, `getTransactionCount`, `getVersion`,
-`isBlockhashValid`, `requestAirdrop`, `sendTransaction`, and `simulateTransaction`.
+RPC coverage beyond the rows above: `getAccountInfo`, `getBalance`, `getBlockCommitment`, `getBlockProduction`,
+`getBlockTime`, `getBlocksWithLimit`, `getEpochInfo`, `getFeeForMessage`, `getFirstAvailableBlock`, `getGenesisHash`,
+`getHealth`, `getHighestSnapshotSlot`, `getIdentity`, `getInflationGovernor`, `getLargestAccounts`,
+`getLatestBlockhash`, `getMaxRetransmitSlot`, `getMaxShredInsertSlot`, `getMinimumBalanceForRentExemption`,
+`getMultipleAccounts`, `getRecentPerformanceSamples`, `getRecentPrioritizationFees`, `getSignatureStatuses`,
+`getSignaturesForAddress`, `getSlotLeader`, `getTokenAccountBalance`, `getTokenAccountsByDelegate`,
+`getTokenLargestAccounts`, `getTokenSupply`, `getTransactionCount`, `getVersion`, `isBlockhashValid`,
+`minimumLedgerSlot`, and `requestAirdrop`.
 
 ## Migration notes
 
@@ -700,8 +812,9 @@ RPC coverage: `getAccountInfo`, `getBalance`, `getEpochInfo`, `getFeeForMessage`
   `Long` or floating point. Request quantities are decimal JSON numbers; token amounts retain their RPC string encoding.
 - Account data is explicitly requested as base64. Simulation `err` is retained as structured JSON in a successful
   RPC result, with nullable logs supported.
-- Choose `SolanaTxLegacy.compile`, `SolanaTxV0.compile`, or `SolanaTxV1.compile` explicitly. Only v0 exposes lookup-table arguments;
-  table contents are supplied by the caller. Automatic table fetching is outside this module's initial RPC coverage.
+- Choose `SolanaTxLegacy.compile`, `SolanaTxV0.compile`, or `SolanaTxV1.compile` explicitly, or let
+  `SolanaTransactionRequest.compile` pick legacy or v0. Only v0 exposes lookup-table arguments; compiling takes table
+  contents from the caller (fetch them with `getAddressLookupTable`). Only `decompileTransaction` fetches tables itself.
 - Transactions and `SolanaTransactionRequest` are immutable; signing builders mutate their signature collection, and
   `SolanaTransactionRequest.Builder` (or `copy { }`) derives changed requests. Message changes discard signatures.
   Signed transaction construction requires all signatures; partial import/export is explicit. Unknown versions, malformed
@@ -716,20 +829,20 @@ RPC coverage: `getAccountInfo`, `getBalance`, `getEpochInfo`, `getFeeForMessage`
   instead uses the total lamport priority fee in its config. Use
   `getFeeForMessage` for a node-calculated fee that accounts for runtime defaults.
 - Token-2022 helpers cover the same checked-transfer capabilities as sol4k. Extensions requiring additional
-  accounts/instructions must be constructed explicitly. Block, vote, and slot-update subscriptions are excluded.
+  accounts/instructions must be constructed explicitly. Block, vote, and slot-update subscriptions are included.
 
 ## Verification
 
 ```sh
 ./gradlew :ethers-solana:jvmKotest :ethers-solana:macosArm64Test :ethers-providers:jvmKotest
 ./gradlew :ethers-solana:iosSimulatorArm64Test :ethers-solana:compileTestKotlinIosArm64 :ethers-solana:compileTestKotlinIosX64
-# Device smoke test; currently blocked below API 26 by channels-core (see above).
+# Android device smoke test
 ./gradlew :ethers-solana:connectedAndroidDeviceTest
 ```
 
 Common tests include RFC8032 signing, upstream PDA/transaction fixtures, an independent Solana CLI message/signature
 fixture, RPC wire shapes, and all subscription decoders. Provider tests cover numeric subscription IDs, reconnects,
-cancellation, and terminal events. Java API examples are compiled with `--release 11`.
+cancellation, and terminal events. `JavaSignatureTest` checks that JVM signatures declare no checked exceptions.
 
 The committed [live transaction corpus](src/commonTest/resources/transactions/README.md) adds 200 legacy and
 200 v0 mainnet transactions with paired RPC JSON and binary bytes. Common tests verify signatures, exact
@@ -752,3 +865,20 @@ Common v1 tests independently check the exact SIMD wire layout and an Ed25519 si
 Node crypto, all config masks, partial signatures, malformed inputs, and the 4096-byte envelope boundary.
 
 See [NOTICE](NOTICE) for upstream provenance and licensing.
+
+## More
+
+- Generated program bindings: [ethers-solana-idl](../ethers-solana-idl/README.md) generates typed accounts, instructions,
+  events, errors and constants from Anchor IDLs, run through the `ethersSolanaIdl` extension of the
+  [Gradle plugin](../ethers-abigen-plugin/README.md#solana-program-bindings) or its own CLI (`io.ethers.solana.idl.SolanaIdlCliKt`).
+- Transport: [ethers-rpc](../ethers-rpc/README.md) provides the HTTP/WebSocket clients, `RpcClientConfig`, `RpcRequest`,
+  `RpcSubscribe` and batching this module builds on; `Result` comes from [ethers-common](../ethers-common/README.md).
+- Tests as usage references: [transactions and requests](src/commonTest/kotlin/io/ethers/solana/SolanaTransactionRequestTest.kt),
+  [v1](src/commonTest/kotlin/io/ethers/solana/SolanaTxV1Test.kt),
+  [provider](src/commonTest/kotlin/io/ethers/solana/SolanaProviderTest.kt),
+  [subscriptions](src/commonTest/kotlin/io/ethers/solana/SubscriptionsTest.kt),
+  [Borsh codec](src/commonTest/kotlin/io/ethers/solana/codec/BorshCodecTest.kt),
+  [program accounts](src/commonTest/kotlin/io/ethers/solana/program/SolanaAccountTest.kt),
+  [events](src/commonTest/kotlin/io/ethers/solana/program/SolanaEventsTest.kt),
+  [executed instructions](src/commonTest/kotlin/io/ethers/solana/program/ExecutedInstructionsTest.kt).
+- Benchmarks: JMH benchmarks in [src/jmh](src/jmh), run with `./gradlew :ethers-solana:jmh`.

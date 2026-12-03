@@ -2,21 +2,29 @@
 
 > ethers-kt is an async, high-performance Kotlin Multiplatform library (JVM, Android, iOS, macOS) for interacting with EVM-based blockchains and Solana. It is published to Maven Central under the `io.kriptal.ethers` group. RPC calls return a `Result` instead of throwing.
 
-Features are grouped by module, and some are in a module you might not check first. Signing of EIP-712 typed data is in `ethers-abi` (package `io.ethers.abi.eip712`: `EIP712TypedData`, `EIP712Domain`, `Signer.signTypedData`), not in `ethers-signers`. Batch requests are in `io.ethers.providers.types`, and `Multicall3` in `io.ethers.abi.call`. The feature index in the README maps every feature to its module, package and entry point - check it before concluding that something is not supported.
+Features are grouped by module, and some are in a module you might not check first: EIP-712 typed data signing, for example, is in `ethers-abi` rather than `ethers-signers`. AGENTS.md maps every module's features, packages and entry points, and each module README lists its complete feature set. Check them before concluding that something is not supported.
 
 ## Docs
 
-- [README](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/README.md): Overview, installation, quickstart, and the "Where to find things" feature index
-- [ethers-abi](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-abi/README.md): ABI encoding/decoding, contract calls, events, custom errors, hand-written structs, EIP-712 typed data
-- [ethers-abigen-plugin](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-abigen-plugin/README.md): Gradle plugin generating contract bindings from JSON-ABI and Solana program bindings from IDL
-- [ethers-abigen](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-abigen/README.md): The contract bindings generator behind the plugin
-- [ethers-core](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-core/README.md): Base types - `Address`, `Bytes`, `Hash`, `Signature`, transaction types, `FastHex`
-- [ethers-crypto](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-crypto/README.md): keccak256, EIP-191 message hashing, secp256k1 signing and recovery
-- [ethers-ens](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-ens/README.md): ENS names, text records, avatars, wildcard and CCIP-Read resolution
-- [ethers-providers](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-providers/README.md): `Provider`, middleware, batch requests, subscriptions
+- [AGENTS.md](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/AGENTS.md): Per-module feature map: packages, entry points, cross-module notes and known gaps
+- [README](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/README.md): Overview, supported platforms, installation, quickstart, and a one-line summary of every module
+- [ethers-providers](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-providers/README.md): EVM JSON-RPC API: `Provider` and `Middleware` for the eth, debug, net, txpool and web3 namespaces, calls with state overrides, `eth_callMany`, tracing, filter polling, subscriptions, Anvil (JVM)
+- [ethers-rpc](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-rpc/README.md): Chain-agnostic JSON-RPC transport over HTTP and WebSocket: clients, requests, batching, subscriptions, `RpcError`; package `io.ethers.providers`, comes transitively
+- [ethers-core](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-core/README.md): EVM data types: addresses, hashes, blocks, logs, receipts, all transaction types, signatures, call/state/block overrides, tracers, units
+- [ethers-common](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-common/README.md): Chain-agnostic primitives: `Result`, hex/Base64/Base58 codecs, `Hashing` (keccak-256, EIP-191), JSON helpers; packages `io.ethers.core` and `io.ethers.crypto`, comes transitively
+- [ethers-abi](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-abi/README.md): ABI encoding/decoding, contract calls and deployments, events, custom errors, Multicall3, EIP-712 typed data hashing and signing
+- [ethers-signers](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-signers/README.md): `Signer` interface; signing of transactions, EIP-191 messages and raw hashes with private key and BIP-39 mnemonic key sources
+- [ethers-signers-gcp](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-signers-gcp/README.md): `GcpSigner`, a `Signer` backed by a Google Cloud KMS key; JVM and Android only
+- [ethers-crypto](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-crypto/README.md): secp256k1 ECDSA signing and public key recovery, BIP-32 HD keys, BIP-39 mnemonics
 - [ethers-rlp](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-rlp/README.md): RLP encoding and decoding
-- [ethers-signers](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-signers/README.md): `Signer`, private key and mnemonic key sources, signing transactions, messages and typed data
-- [ethers-solana](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-solana/README.md): Solana RPC, transactions, signing, program instructions
+- [ethers-ens](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-ens/README.md): ENS forward and reverse resolution, text records, avatars, wildcard and CCIP-Read resolution, ENS names in call requests
+- [ethers-abigen-plugin](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-abigen-plugin/README.md): Gradle plugin generating contract wrappers from JSON-ABI files or Foundry projects, and Solana program bindings from Anchor IDL files
+- [ethers-abigen](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-abigen/README.md): JVM build-time generator of type-safe contract wrappers from JSON-ABI, used by the plugin; what the wrappers contain
+- [ethers-solana](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-solana/README.md): Solana: Ed25519 keys and signing, PDAs, legacy/v0/v1 transactions, JSON-RPC and WebSocket API, built-in program instructions, runtime for generated program bindings
+- [ethers-solana-idl](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-solana-idl/README.md): JVM build-time reader of Anchor IDLs and generator of Solana program bindings, used by the plugin
+- [logger](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/logger/README.md): Internal logging extensions over kotlin-logging; not on your compile classpath
+- [ethers-bom](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/ethers-bom/README.md): Bill of materials that aligns the versions of all ethers-kt artifacts
+- [examples](https://raw.githubusercontent.com/Kr1ptal/ethers-kt/master/examples/README.md): Index of runnable examples, with the modules and features each one uses
 
 ## Examples
 
