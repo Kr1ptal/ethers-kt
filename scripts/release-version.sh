@@ -97,9 +97,11 @@ case "$mode" in
             exit 1
         fi
 
-        replace README.md 's/(io\.kriptal\.ethers:ethers-bom:)\d+\.\d+\.\d+(?=")/$1$ENV{VERSION}/g' \
-            "io.kriptal.ethers:ethers-bom:$version\""
-        for readme in README.md ethers-abigen-plugin/README.md; do
+        for readme in README.md ethers-bom/README.md; do
+            replace "$readme" 's/(io\.kriptal\.ethers:ethers-bom:)\d+\.\d+\.\d+(?=")/$1$ENV{VERSION}/g' \
+                "io.kriptal.ethers:ethers-bom:$version\""
+        done
+        for readme in README.md ethers-abigen-plugin/README.md CLAUDE.md; do
             replace "$readme" 's/(id\("io\.kriptal\.ethers\.abigen-plugin"\) version ")\d+\.\d+\.\d+(?=")/$1$ENV{VERSION}/g' \
                 "id(\"io.kriptal.ethers.abigen-plugin\") version \"$version\""
         done

@@ -35,29 +35,35 @@ module where a reader would look.
 
 ## Kotlin Multiplatform Structure
 
-The project uses Kotlin Multiplatform (KMP) with JVM and Android targets. An intermediate source set `jvmSharedMain` holds all shared code that both targets use.
+The project uses Kotlin Multiplatform (KMP) with JVM, Android and Apple (`macosArm64`, `iosArm64`, `iosX64`, `iosSimulatorArm64`) targets. Code goes into `commonMain` unless it is bound to a platform.
 
 ### Source Set Hierarchy
 
 ```
-commonMain
-└── jvmSharedMain    (all shared JVM/Android code lives here)
-    ├── jvmMain      (JVM-only overrides, e.g. secp256k1 JVM JNI)
-    └── androidMain  (Android-only overrides, e.g. secp256k1 Android JNI)
+commonMain            (most code lives here; must compile for every target)
+├── jvmSharedMain     (shared JVM/Android code: blocking and CompletableFuture variants, JVM-bound libraries)
+│   ├── jvmMain       (JVM-only, e.g. AnvilProvider, CLI entry points, secp256k1 JVM JNI)
+│   └── androidMain   (Android-only, e.g. secp256k1 Android JNI)
+└── nativeMain        (shared by the Apple targets: `actual` declarations that cannot live in jvmSharedMain)
 ```
+
+Test source sets mirror it: `commonTest`, `jvmSharedTest` (also used by Android unit tests), `jvmTest`, `nativeTest`.
 
 ### Source Directory Layout
 
-- `src/jvmSharedMain/kotlin` — shared code (this is where most code goes)
-- `src/jvmSharedTest/kotlin` — shared tests
-- `src/jvmMain/kotlin` — JVM-specific code (rarely used)
-- `src/androidMain/kotlin` — Android-specific code (rarely used)
+- `src/commonMain/kotlin` — multiplatform code (this is where most code goes)
+- `src/commonTest/kotlin` — multiplatform tests (this is where most tests go)
+- `src/jvmSharedMain/kotlin`, `src/jvmSharedTest/kotlin` — code and tests shared by JVM and Android, for APIs that cannot be common
+- `src/jvmMain/kotlin`, `src/androidMain/kotlin` — single-platform code (rarely used)
+- `src/nativeMain/kotlin`, `src/nativeTest/kotlin` — code and tests shared by the Apple targets
 - `src/jmh/` — JMH benchmarks (JVM-only, in ethers-common, ethers-core, ethers-abi, ethers-rlp, ethers-rpc, ethers-providers, ethers-solana, ethers-solana-idl)
+
+Apple targets can only be built on a macOS host. `commonMain` resolves `java.*` when only JVM-family targets are compiled, so on Linux compile a native klib (e.g. `:ethers-core:compileKotlinMacosArm64`) to check that common code is portable.
 
 ### Convention Plugins (buildSrc)
 
 - `project-conventions` — applies KMP, KSP, Kotest, AGP, ktlint to all modules
-- `kotlin-project-conventions` — configures JVM/Android targets, compiler options, intermediate source sets
+- `kotlin-project-conventions` — configures JVM, Android and Apple targets, compiler options, intermediate source sets
 - `maven-publish-conventions` — Maven Central publishing with Dokka javadoc
 - `jmh-conventions` — JMH benchmark support via custom JVM compilation
 - `static-data-generator` — generates Kotlin source from JSON/TXT data files
@@ -68,8 +74,9 @@ commonMain
 
 - **ethers-abigen-plugin** — standalone `kotlin("jvm")` module (not KMP) because `java-gradle-plugin` is incompatible with KMP. Has its own secp256k1 JVM version override and uses `useJUnitPlatform()` with `kotest-runner-junit5`.
 - **ethers-bom** — `java-platform` module, not KMP.
-- **ethers-crypto** — the only module with platform-specific dependencies (secp256k1 JNI for JVM vs Android).
-- **ethers-abigen** — a JVM-only tool that nonetheless declares Apple targets. Its `generateContractWrappers` task runs `io.ethers.abigen.AbigenCli` (a JVM-only entry point in `src/jvmMain`) over the test ABIs and feeds the output into `commonTest`, so generated wrappers are compiled for every target. The Gradle plugin cannot be applied here because it belongs to this same build, hence the plain JVM process. Its main compilations are empty and produce no klib, so `publish` must run with `-PethersPublishing`, which drops those targets.
+- **ethers-crypto** — has per-platform dependencies: secp256k1 JNI for JVM vs Android, and a JDK vs OpenSSL cryptography provider for JVM/Android vs Apple.
+- **ethers-signers-gcp** — JVM and Android only, with no `commonMain`: it wraps the Google Cloud KMS client, so it declares no Apple targets.
+- **ethers-abigen**, **ethers-solana-idl** — JVM-only tools that nonetheless declare Apple targets, so that the bindings they generate into `commonTest` are compiled for every target. The ethers-abigen `generateContractWrappers` task runs `io.ethers.abigen.AbigenCli` (a JVM-only entry point in `src/jvmMain`) over the test ABIs and feeds the output into `commonTest`, so generated wrappers are compiled for every target. The Gradle plugin cannot be applied here because it belongs to this same build, hence the plain JVM process. The main compilations of both modules are empty and produce no klib, so `publish` must run with `-PethersPublishing`, which drops those targets.
 
 ## Common Commands
 
@@ -103,12 +110,12 @@ commonMain
 ```bash
 # Add the abigen-plugin to your project's build.gradle.kts
 plugins {
-    id("io.kriptal.ethers.abigen-plugin") version "1.6.0"
+    id("io.kriptal.ethers.abigen-plugin") version "2.3.0"
 }
 
 # Configure the plugin
 ethersAbigen {
-    directorySource("src/jvmSharedMain/abi")  # Directory with JSON-ABI files
+    directorySource("src/main/abi")  # Directory with JSON-ABI files (the default)
     outputDir = "generated/source/ethers/main/kotlin"  # Output directory
 }
 ```
@@ -157,7 +164,7 @@ Multiple options for transaction signing:
 ## Testing Approach
 
 The project uses Kotest 6 with the Kotest Gradle plugin for test discovery (no JUnit runner needed for KMP modules). Tests are organized by module:
-- Unit tests are located in each module's `src/jvmSharedTest` directory
+- Unit tests are located in each module's `src/commonTest` directory, or `src/jvmSharedTest` when they need JVM-only APIs
 - The Kotest Gradle plugin runs tests via the `kotest` task (the default `jvmTest` task is disabled)
 - The `ethers-abigen-plugin` module is the exception: it uses `useJUnitPlatform()` with `kotest-runner-junit5` since it's a standalone JVM module
 - Bug fixes must include a regression test that explicitly exercises the fixed behavior to prevent regressions
@@ -169,7 +176,8 @@ The project uses Kotest 6 with the Kotest Gradle plugin for test discovery (no J
 
 - The project version is `VERSION_NAME` in `gradle.properties`. `master` always carries a `-SNAPSHOT` version, also in the commit a release is tagged at: a release is built from its tag with `-PVERSION_NAME=<version>`.
 - The `Release` workflow (`.github/workflows/release.yml`) opens a release pull request from a `release/vX.Y.Z` branch, and merging it publishes the release (`.github/workflows/publish-release.yml`). See the Releasing section of `CONTRIBUTING.md`.
-- The pull request is prepared by `scripts/release-version.sh`, so a new file that mentions the released version must be added to that script.
+- The pull request is prepared by `scripts/release-version.sh`, so a new file that mentions the released version must be added to that script. It currently updates `README.md`, `ethers-bom/README.md`, `ethers-abigen-plugin/README.md` and this file.
+- The `ethers` version in `gradle/libs.versions.toml` is the *published* release that the `examples` module and the abigen plugin applied in `ethers-ens` resolve from Maven Central. The release script cannot bump it, since the new version is not published yet when the pull request is prepared; bump it by hand after a release and check that `:examples:compileKotlinJvm` still passes.
 - Release notes are the `## [X.Y.Z]` section of `CHANGELOG.md`. The workflow generates it with git-cliff (`cliff.toml`) from the conventional commits since the last release, or uses a hand-written `## [Unreleased]` section if there is one. They are edited on the release branch.
 
 ## Code Style Guidelines
