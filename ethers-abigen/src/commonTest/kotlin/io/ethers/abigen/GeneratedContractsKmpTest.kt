@@ -3,20 +3,26 @@ package io.ethers.abigen
 import io.ethers.abi.AbiCodec
 import io.ethers.abi.AbiType
 import io.ethers.abi.error.CustomErrorRegistry
+import io.ethers.abigen.gen.ERC20Scope
 import io.ethers.abigen.gen.Errors
 import io.ethers.abigen.gen.Events
 import io.ethers.abigen.gen.Functions
+import io.ethers.abigen.gen.Seaport_1_6Scope
 import io.ethers.abigen.gen.Structs
+import io.ethers.abigen.gen.erc20
+import io.ethers.abigen.gen.seaport_1_6
 import io.ethers.abigen.loaders.DefaultAbigenCustomErrorLoader
 import io.ethers.core.types.Address
 import io.ethers.core.types.Bytes
 import io.ethers.core.types.Hash
 import io.ethers.core.types.Log
+import io.ethers.providers.middleware.Middleware
 import io.github.artificialpb.bignum.BigInteger
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlin.reflect.KProperty1
 
 /**
  * Exercises contract wrappers generated into this module's `commonTest` source set by `generateContractWrappers`,
@@ -129,6 +135,21 @@ class GeneratedContractsKmpTest : FunSpec({
 
             Errors.NoArgsError().equals(null) shouldBe false
             Errors.NoArgsError().equals(Errors.SimpleArgsError(bigStatus, "boom", true)) shouldBe false
+        }
+    }
+
+    // the references double as a compile check: a misnamed extension does not resolve
+    context("middleware extensions") {
+        test("leading acronym of the contract name is lowercased as a whole") {
+            val extension: KProperty1<Middleware, ERC20Scope> = Middleware::erc20
+
+            extension.name shouldBe "erc20"
+        }
+
+        test("only the leading capital of a regular contract name is lowercased") {
+            val extension: KProperty1<Middleware, Seaport_1_6Scope> = Middleware::seaport_1_6
+
+            extension.name shouldBe "seaport_1_6"
         }
     }
 })
