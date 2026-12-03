@@ -371,7 +371,7 @@ class AbiContractBuilder(
             scopeFunctions.forEach { scopeBuilder.addFunction(it) }
             fileBuilder.addType(scopeBuilder.build())
 
-            val extensionName = contractName.simpleName.replaceFirstChar { it.lowercase() }
+            val extensionName = middlewareExtensionName(contractName.simpleName)
             fileBuilder.addProperty(
                 PropertySpec.builder(extensionName, scopeClassName)
                     .receiver(Middleware::class)
@@ -1311,7 +1311,32 @@ class AbiContractBuilder(
          * Version of the output of this builder and [ErrorLoaderBuilder]. Bump it whenever the output changes, so
          * build tools invalidate previously generated code.
          * */
-        const val OUTPUT_VERSION = "10"
+        const val OUTPUT_VERSION = "11"
+
+        /**
+         * Name of the [Middleware] extension property generated for [contractName]: the contract name in lower camel
+         * case, with a leading acronym lowercased as a whole (`ERC20` -> `erc20`) instead of just its first character
+         * (`eRC20`).
+         *
+         * An acronym directly followed by a lowercase letter ends with the first letter of the next word, which
+         * keeps its case: `ENSRegistry` -> `ensRegistry`.
+         * */
+        internal fun middlewareExtensionName(contractName: String): String {
+            var acronymEnd = 0
+            while (acronymEnd < contractName.length && contractName[acronymEnd].isUpperCase()) {
+                acronymEnd++
+            }
+
+            if (acronymEnd > 1 && acronymEnd < contractName.length && contractName[acronymEnd].isLowerCase()) {
+                acronymEnd--
+            }
+
+            if (acronymEnd == 0) {
+                return contractName
+            }
+
+            return contractName.substring(0, acronymEnd).lowercase() + contractName.substring(acronymEnd)
+        }
 
         private val RESERVED_DEPLOY_FUNCTION_ARG_NAMES = setOf("provider")
         private val RESERVED_FUNCTION_ARG_NAMES = setOf("provider", "address")
