@@ -1321,7 +1321,7 @@ class AbiContractBuilder(
          * An acronym directly followed by a lowercase letter ends with the first letter of the next word, which
          * keeps its case: `ENSRegistry` -> `ensRegistry`.
          * */
-        internal fun middlewareExtensionName(contractName: String): String {
+        private fun middlewareExtensionName(contractName: String): String {
             var acronymEnd = 0
             while (acronymEnd < contractName.length && contractName[acronymEnd].isUpperCase()) {
                 acronymEnd++

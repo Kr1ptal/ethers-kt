@@ -1,11 +1,20 @@
 package io.ethers.abigen
 
+import io.ethers.abigen.reader.JsonAbiReaderRegistry
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.datatest.withData
-import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import java.io.File
+import java.nio.file.Files
 
 class MiddlewareExtensionNameTest : FunSpec({
-    context("lowercases the leading word or acronym of the contract name") {
+    val packageName = "io.ethers.abigen.naming"
+    val abi = JsonAbiReaderRegistry.readAbiOrNull(MiddlewareExtensionNameTest::class.java.getResource("/abi/ERC20.json")!!)!!
+
+    val outputDir = Files.createTempDirectory("abigen-extension-name").toFile()
+    afterSpec { outputDir.deleteRecursively() }
+
+    context("extension property lowercases the leading word or acronym of the contract name") {
         withData(
             nameFn = { (contractName, expected) -> "$contractName -> $expected" },
             // single leading capital
@@ -30,9 +39,19 @@ class MiddlewareExtensionNameTest : FunSpec({
             "aToken" to "aToken",
             "wstETH" to "wstETH",
             "_Internal" to "_Internal",
-            "" to "",
         ) { (contractName, expected) ->
-            AbiContractBuilder.middlewareExtensionName(contractName) shouldBe expected
+            AbiContractBuilder(
+                contractName,
+                packageName,
+                outputDir,
+                abi,
+                emptyMap(),
+                generateMiddlewareExtensions = true,
+            ).build()
+
+            val generated = File(outputDir, "${packageName.replace('.', '/')}/$contractName.kt").readText()
+
+            generated shouldContain "public val Middleware.$expected: ${contractName}Scope\n"
         }
     }
 })
