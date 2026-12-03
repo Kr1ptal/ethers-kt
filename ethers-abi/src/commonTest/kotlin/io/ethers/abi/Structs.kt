@@ -132,3 +132,40 @@ data class AllTypes(
         }
     }
 }
+
+/**
+ * Hand-written struct with an explicit EIP-712 type name, which is not a valid Solidity or Kotlin identifier.
+ * */
+data class Withdraw(
+    val destination: Address,
+    val amount: BigInteger,
+    val asset: String,
+    val nonce: BigInteger,
+) : ContractStruct {
+    override val tuple: List<Any> = listOf(destination, amount, asset, nonce)
+    override val abiType: AbiType.Struct<*>
+        get() = abi
+
+    companion object : StructFactory<Withdraw> {
+        const val TYPE_NAME = "Exchange:Withdraw"
+
+        override val abi: AbiType.Struct<Withdraw> = AbiType.Struct(
+            Withdraw::class,
+            TYPE_NAME,
+            ::fromTuple,
+            AbiType.Struct.Field("destination", AbiType.Address),
+            AbiType.Struct.Field("amount", AbiType.UInt(256)),
+            AbiType.Struct.Field("asset", AbiType.String),
+            AbiType.Struct.Field("nonce", AbiType.UInt(64)),
+        )
+
+        override fun fromTuple(data: List<Any>): Withdraw {
+            return Withdraw(
+                data[0] as Address,
+                data[1] as BigInteger,
+                data[2] as String,
+                data[3] as BigInteger,
+            )
+        }
+    }
+}

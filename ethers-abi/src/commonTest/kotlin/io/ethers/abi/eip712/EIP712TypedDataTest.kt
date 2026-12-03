@@ -1,15 +1,19 @@
 package io.ethers.abi.eip712
 
+import io.ethers.abi.AbiCodec
 import io.ethers.abi.AbiType
 import io.ethers.abi.AllTypes
 import io.ethers.abi.ContractStruct
 import io.ethers.abi.Inbox
 import io.ethers.abi.Mail
 import io.ethers.abi.Person
+import io.ethers.abi.Withdraw
 import io.ethers.core.Kotlinx
 import io.ethers.core.types.Address
 import io.ethers.core.types.Bytes
 import io.ethers.core.types.Hash
+import io.ethers.crypto.Hashing
+import io.ethers.signers.PrivateKeySigner
 import io.github.artificialpb.bignum.BigInteger
 import io.github.artificialpb.bignum.bigIntegerOf
 import io.kotest.assertions.throwables.shouldThrow
@@ -107,6 +111,65 @@ class EIP712TypedDataTest : FunSpec({
                 "version" to "1.0",
                 "chainId" to "1",
             )
+        }
+
+        test("uses the explicit type name of a hand-written struct, even if it's not a valid identifier") {
+            val typeDef = "Exchange:Withdraw(address destination,uint256 amount,string asset,uint64 nonce)"
+            val domain = EIP712Domain("Exchange", "1", bigIntegerOf(1), Address("0x0000000000000068F116a894984e2DB1123eB395"))
+
+            val typedData = EIP712TypedData.from(WITHDRAW, domain)
+            val fromJson = Kotlinx.DEFAULT.decodeFromString<EIP712TypedData>(Kotlinx.DEFAULT.encodeToString(typedData))
+
+            typedData.primaryType shouldBe "Exchange:Withdraw"
+            typedData.types.keys shouldBe setOf("Exchange:Withdraw", "EIP712Domain")
+            EIP712Codec.encodeType(WITHDRAW) shouldBe typeDef
+
+            // hashStruct and the signature hash, built by hand from the EIP-712 definition
+            val structHash = Hashing.keccak256(
+                AbiCodec.encode(
+                    listOf(AbiType.FixedBytes(32), AbiType.Address, AbiType.UInt(256), AbiType.FixedBytes(32), AbiType.UInt(64)),
+                    listOf(
+                        Bytes(Hashing.keccak256(typeDef.encodeToByteArray())),
+                        WITHDRAW.destination,
+                        WITHDRAW.amount,
+                        Bytes(Hashing.keccak256(WITHDRAW.asset.encodeToByteArray())),
+                        WITHDRAW.nonce,
+                    ),
+                ),
+            )
+            val signatureHash = Hashing.keccak256(byteArrayOf(0x19, 0x01) + domain.separator + structHash)
+
+            Hash(EIP712Codec.hashStruct(WITHDRAW)) shouldBe Hash(structHash)
+            Hash(typedData.signatureHash()) shouldBe Hash(signatureHash)
+            Hash(fromJson.signatureHash()) shouldBe Hash(signatureHash)
+        }
+    }
+
+    context("signing") {
+        val domain = EIP712Domain("Exchange", "1", bigIntegerOf(1), Address("0x0000000000000068F116a894984e2DB1123eB395"))
+        val signer = PrivateKeySigner(ByteArray(32) { 1 })
+
+        test("Signer.signTypedData and EIP712TypedData.sign sign the signature hash") {
+            val typedData = EIP712TypedData.from(WITHDRAW, domain)
+
+            val signature = signer.signTypedData(typedData)
+
+            signature shouldBe typedData.sign(signer)
+            signature shouldBe signer.signHash(typedData.signatureHash())
+            signature.recoverFromHash(typedData.signatureHash()) shouldBe signer.address
+        }
+
+        test("signature of typed data decoded from JSON matches the one created from a struct") {
+            val typedData = EIP712TypedData.from(WITHDRAW, domain)
+            val fromJson = Kotlinx.DEFAULT.decodeFromString<EIP712TypedData>(Kotlinx.DEFAULT.encodeToString(typedData))
+
+            signer.signTypedData(fromJson) shouldBe signer.signTypedData(typedData)
+        }
+
+        test("a different message is signed with a different signature") {
+            val other = EIP712TypedData.from(WITHDRAW.copy(nonce = bigIntegerOf(2)), domain)
+
+            signer.signTypedData(other) shouldNotBe signer.signTypedData(EIP712TypedData.from(WITHDRAW, domain))
         }
     }
 
@@ -482,6 +545,13 @@ class EIP712TypedDataTest : FunSpec({
     }
 }) {
     companion object {
+        private val WITHDRAW = Withdraw(
+            destination = Address("0x6225Dd7302a5aA91116A057a03722A2B12b87337"),
+            amount = bigIntegerOf(1000000),
+            asset = "USDC",
+            nonce = bigIntegerOf(1757856850),
+        )
+
         private val ALL_TYPES = AllTypes(
             u8 = bigIntegerOf(255),
             u256 = BigInteger("115792089237316195423570985008687907853269984665640564039457584007913129639935"),

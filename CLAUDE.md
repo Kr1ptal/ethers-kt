@@ -10,17 +10,26 @@ ethers-kt is an async, high-performance Kotlin library for interacting with EVM-
 
 The codebase is divided into several modules, each with a specific purpose:
 
-- **ethers-abi**: ABI primitives with encoding/decoding logic for EVM types
+- **ethers-abi**: ABI encoding/decoding for EVM types, contract calls, events, custom errors, `ContractStruct`, `Multicall3`, and EIP-712 typed data hashing/signing (`io.ethers.abi.eip712`, including the `Signer.signTypedData` extension)
 - **ethers-abigen**: Code for generating type-safe smart contract bindings from JSON-ABI files
-- **ethers-abigen-plugin**: Gradle plugin for generating smart contract bindings during build
-- **ethers-core**: Optimized base types
-- **ethers-crypto**: Cryptographic utilities for signing and verifying ECDSA signatures
+- **ethers-abigen-plugin**: Gradle plugin for generating smart contract and Solana program bindings during build
+- **ethers-common**: Shared primitives exposed transitively by the other modules: `Hashing` (keccak256, EIP-191 `hashMessage`), `FastHex`, `Base58`, `Result`
+- **ethers-core**: Optimized base types: `Address`, `Bytes`, `Hash`, `Signature`, transaction types, tracers, units
+- **ethers-crypto**: secp256k1 ECDSA signing/recovery, BIP-32 and BIP-39
 - **ethers-ens**: Support for ENS names and avatars
-- **ethers-providers**: Logic for interacting with JSON-RPC API using HTTP and WebSocket
+- **ethers-providers**: `Provider` and `Middleware` for the JSON-RPC API over HTTP and WebSocket
 - **ethers-rlp**: Encoding and decoding of RLP
-- **ethers-signers**: Transaction/message signing with multiple key sources
+- **ethers-rpc**: JSON-RPC client, request batching and subscriptions that `ethers-providers` and `ethers-solana` build on
+- **ethers-signers**: `Signer` for transaction and message (EIP-191) signing, with private key and mnemonic key sources. EIP-712 signing is in `ethers-abi`, which depends on this module
+- **ethers-signers-gcp**: Google Cloud KMS signer (JVM-only)
+- **ethers-solana**: Solana signing, transactions, program instructions, JSON-RPC and subscriptions
+- **ethers-solana-idl**: Generator of Solana program bindings from IDL files (JVM-only)
 - **examples**: Sample code demonstrating the library's usage
 - **logger**: Logging utilities
+
+To find which module and package a feature lives in, use the "Where to find things" table in `README.md`. When adding a
+user-facing feature, add it to that table and to the module's `README.md`. If its entry point is in a different module
+than the type it extends (like `Signer.signTypedData`), also mention it in the KDoc of that type.
 
 ## Kotlin Multiplatform Structure
 
