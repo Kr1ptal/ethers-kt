@@ -22,28 +22,6 @@ Sections:
 ### Security = Security patches.
 -->
 
-## [Unreleased]
-
-### Features
-
-- ERC-7739 signatures for smart accounts: `ERC7739.sign` signs typed data nested in a `TypedDataSign` struct with the
-  account's domain, and returns the wrapped signature
-  (`signature ‖ appDomainSeparator ‖ contentsHash ‖ contentsDescription ‖ uint16(length)`) for `isValidSignature`;
-  `ERC7739.typedDataSign`, `wrapSignature` and `contentsDescription` expose the steps.
-
-### Bug Fixes
-
-- [**breaking**] Lowercase leading acronym in middleware extension names (#615)
-
-### Performance
-
-- Cache EIP-712 type hash on `AbiType.Struct` (#612)
-- EIP-712 benchmark, and reduce hashing allocations and time (#613)
-
-### Documentation
-
-- Index the feature set of every module (#614)
-
 ## [2.3.0] - 2026-11-27
 
 ### Bug Fixes
