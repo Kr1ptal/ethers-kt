@@ -85,6 +85,7 @@ exist only on JVM and Android.
   `prependResolver` / `appendResolver` for other sources (e.g. 4byte).
 - EIP-712: `EIP712TypedData.from(struct, domain)`, `EIP712Domain`, `Signer.signTypedData`, `EIP712TypedData.sign`,
   `signatureHash()`, `EIP712Codec`; `EIP712TypedData` is `@Serializable` to and from `eth_signTypedData_v4` JSON.
+  ERC-7739 smart account signatures: `ERC7739.sign`, `typedDataSign` (`TypedDataSign` wrapper), `wrapSignature`.
 - Details: [README](ethers-abi/README.md)
 
 ### ethers-signers
@@ -93,8 +94,9 @@ exist only on JVM and Android.
 - `Signer` interface (implement `signHash` to add a key source): `signTransaction` (EIP-155 for legacy),
   `signMessage` (EIP-191), `signHash`; non-throwing `trySignTransaction`, `trySignMessage`, `trySignHash`.
 - Key sources: `PrivateKeySigner` (`PrivateKeySigner.random()`), `MnemonicKeySource` (`getAccount(index)`, `HDPath`).
-- Not here: `Signer.signTypedData` (EIP-712) is in ethers-abi; signature recovery (`Signature.recoverFromHash`) is in
-  ethers-core; `GcpSigner` is in ethers-signers-gcp; `MnemonicCode` and `HDPath` are in ethers-crypto.
+- Not here: `Signer.signTypedData` (EIP-712) and `ERC7739.sign` (smart account owner signatures) are in ethers-abi;
+  signature recovery (`Signature.recoverFromHash`) is in ethers-core; `GcpSigner` is in ethers-signers-gcp;
+  `MnemonicCode` and `HDPath` are in ethers-crypto.
 - Details: [README](ethers-signers/README.md)
 
 ### ethers-signers-gcp
