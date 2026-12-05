@@ -24,7 +24,8 @@ target; add it as a direct dependency (it brings `ethers-core` and `ethers-crypt
   ethers-crypto.
 - **EIP-712 typed data signing (in ethers-abi)**: `Signer.signTypedData(typedData)` and `EIP712TypedData.sign(signer)`
   are defined in the `ethers-abi` module, package `io.ethers.abi.eip712`, because typed data is built from ABI types.
-  See the [ethers-abi README](../ethers-abi/README.md).
+  So is `ERC7739.sign`, which signs as the owner of an ERC-7739 smart account. See the
+  [ethers-abi README](../ethers-abi/README.md).
 - **Signature recovery (in ethers-core)**: `Signature.recoverFromMessage` and `Signature.recoverFromHash` return the
   signer's `Address`.
 - **Google Cloud KMS signer (in ethers-signers-gcp)**: `GcpSigner`, see the
