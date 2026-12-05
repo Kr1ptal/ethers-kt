@@ -78,6 +78,14 @@ decode ABI data without generated wrappers. It brings `ethers-core`, `ethers-pro
 - **JSON (`eth_signTypedData_v4`)**: `EIP712TypedData` and `EIP712Domain` are kotlinx.serialization `@Serializable` to
   and from the JSON accepted by `eth_signTypedData_v4`, so typed data received as JSON can be hashed and signed
   without a Kotlin struct.
+- **ERC-7739 smart account signatures**: `ERC7739.sign(signer, contents, appDomain, accountDomain)` signs typed data for
+  a smart account that validates its owner's signatures per [ERC-7739](https://eips.ethereum.org/EIPS/eip-7739): the
+  owner signs `ERC7739.typedDataSign(...)`, the contents nested in a `TypedDataSign` struct with the account's
+  `eip712Domain()` fields, and the result is the wrapped signature
+  `signature ‖ appDomainSeparator ‖ contentsHash ‖ contentsDescription ‖ uint16(length)` for the account's
+  `isValidSignature`. `ERC7739.wrapSignature` wraps a signature obtained elsewhere (e.g. a wallet's
+  `eth_signTypedData_v4` of the `TypedDataSign` JSON), and `ERC7739.contentsDescription` picks implicit or explicit
+  mode by how the contents types sort.
 
 ## Abi Types <=> Kotlin Types
 
