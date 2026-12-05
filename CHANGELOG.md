@@ -22,32 +22,6 @@ Sections:
 ### Security = Security patches.
 -->
 
-## [Unreleased]
-
-### Features
-
-- Generate Kotlin structs from EIP-712 typed-data JSON with the abigen plugin, for types that appear in no contract ABI
-  (off-chain messages, ERC-7739 `TypedDataSign` wrappers, signed prefixes of on-chain structs). Files in
-  `src/main/eip712` (`eip712DirectorySource`) are read as a full `eth_signTypedData_v4` document or a bare `types`
-  object; `PolymarketOrders.json` generates `PolymarketOrders.Order`. Programmatic use through `EIP712TypesBuilder`.
-
-### Bug Fixes
-
-- [**breaking**] Lowercase leading acronym in middleware extension names (#615)
-- abigen: a struct renamed in Kotlin because its name is reserved (`class` -> `classStruct`) keeps its Solidity name in
-  `AbiType.Struct`, so its EIP-712 type hash is correct
-- abigen: a struct named like its contract compiles, and struct fields named after Kotlin keywords or `tuple` /
-  `abiType` no longer break the generated `ContractStruct`
-
-### Performance
-
-- Cache EIP-712 type hash on `AbiType.Struct` (#612)
-- EIP-712 benchmark, and reduce hashing allocations and time (#613)
-
-### Documentation
-
-- Index the feature set of every module (#614)
-
 ## [2.3.0] - 2026-11-27
 
 ### Bug Fixes
