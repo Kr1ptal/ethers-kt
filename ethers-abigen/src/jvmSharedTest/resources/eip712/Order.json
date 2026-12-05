@@ -1,0 +1,6 @@
+{
+  "Order": [
+    { "name": "maker", "type": "address" },
+    { "name": "amount", "type": "uint256" }
+  ]
+}

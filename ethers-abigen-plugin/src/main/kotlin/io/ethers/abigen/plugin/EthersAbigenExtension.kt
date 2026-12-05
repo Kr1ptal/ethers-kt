@@ -2,6 +2,7 @@ package io.ethers.abigen.plugin
 
 import io.ethers.abigen.plugin.source.AbiSourceProvider
 import io.ethers.abigen.plugin.source.DirectorySourceProvider
+import io.ethers.abigen.plugin.source.EIP712DirectorySource
 import io.ethers.abigen.plugin.source.FoundrySourceProvider
 import io.ethers.abigen.reader.JsonAbiReader
 import io.ethers.abigen.reader.JsonAbiReaderRegistry
@@ -31,6 +32,18 @@ abstract class EthersAbigenExtension(private val project: Project) {
     val sourceProviders: ListProperty<AbiSourceProvider> =
         factory.listProperty(AbiSourceProvider::class.java).convention(
             listOf(createDirectorySourceProvider("src/main/abi")),
+        )
+
+    /**
+     * EIP-712 type sources. Every typed-data JSON file found by these sources generates Kotlin structs, see
+     * [EIP712DirectorySource].
+     *
+     * Default list contains [eip712DirectorySource] for `src/main/eip712`, which [eip712DirectorySource] adds to. Set
+     * the list to replace it. A missing directory contains no types.
+     * */
+    val eip712Sources: ListProperty<EIP712DirectorySource> =
+        factory.listProperty(EIP712DirectorySource::class.java).value(
+            listOf(createEIP712DirectorySource("src/main/eip712")),
         )
 
     /**
@@ -70,6 +83,23 @@ abstract class EthersAbigenExtension(private val project: Project) {
 
     private fun createDirectorySourceProvider(path: String): DirectorySourceProvider {
         val source = factory.newInstance(DirectorySourceProvider::class.java)
+        source.sourceDirectory.set(project.layout.projectDirectory.dir(path))
+        return source
+    }
+
+    /**
+     * Add EIP-712 directory source, in addition to the default `src/main/eip712` one. Paths are relative to the project
+     * root directory.
+     * */
+    @JvmOverloads
+    fun eip712DirectorySource(path: String, action: Action<in EIP712DirectorySource>? = null) {
+        val source = createEIP712DirectorySource(path)
+        action?.execute(source)
+        eip712Sources.add(source)
+    }
+
+    private fun createEIP712DirectorySource(path: String): EIP712DirectorySource {
+        val source = factory.newInstance(EIP712DirectorySource::class.java)
         source.sourceDirectory.set(project.layout.projectDirectory.dir(path))
         return source
     }

@@ -43,7 +43,6 @@ import io.ethers.core.types.Hash
 import io.ethers.core.types.Log
 import io.ethers.providers.middleware.Middleware
 import java.io.File
-import javax.lang.model.SourceVersion
 import kotlin.reflect.full.functions
 import kotlin.reflect.full.memberProperties
 
@@ -60,10 +59,9 @@ class AbiContractBuilder(
     private val functionRenames: Map<String, String>,
     private val generateMiddlewareExtensions: Boolean = false,
 ) {
-    private val uniqueClassNames = HashSet<String>()
+    private val structRegistry = AbiStructRegistry(packageName, contractName)
     private val uniqueFunctionNames = HashSet<UniqueFunction>()
     private val constants = HashMap<String, PropertySpec>()
-    private val structs = HashMap<String, AbiTypeParameter.Struct>()
     private val resultClasses = HashMap<String, TypeSpec>()
     private val scopeFunctions = ArrayList<FunSpec>()
 
@@ -195,7 +193,7 @@ class AbiContractBuilder(
         }
 
         resultClasses.values.forEach { contractBuilder.addType(it) }
-        structs.values.forEach { contractBuilder.addType(it.toAbiStructClass()) }
+        structRegistry.collectedStructs.forEach { contractBuilder.addType(it.toAbiStructClass()) }
 
         if (errorSuperclass != null) {
             val errorArrayType = List::class.asClassName().parameterizedBy(
@@ -1126,134 +1124,10 @@ class AbiContractBuilder(
     }
 
     private fun List<JsonAbiItem.Component>.toAbiTypeParameters(): List<AbiTypeParameter> {
-        return map {
-            when {
-                it.type.startsWith("tuple") -> {
-                    if (it.indexed) {
-                        return@map AbiTypeParameter.fromAbiType(
-                            AbiEvent.NON_VALUE_INDEXED_TYPE,
-                            it.name,
-                            true,
-                        )
-                    }
-
-                    var suffix = it.type.substringAfter("tuple")
-                    val structName = it.internalType!!
-                        .removePrefix("struct ")
-                        .split(".")
-                        .last()
-                        .substringBefore("[")
-
-                    var normalizedName = structName
-                    if (isReservedJavaName(normalizedName)) {
-                        normalizedName = "${normalizedName}Struct"
-                    }
-
-                    val struct = AbiTypeParameter.Struct(
-                        it.name,
-                        structName,
-                        ClassName("", contractName, normalizedName),
-                        it.components.toAbiTypeParameters(),
-                        false,
-                    ).toUniqueStruct()
-
-                    var abiType: AbiType<*> = struct.abiType
-                    var ret: AbiTypeParameter = struct
-
-                    // if tuple has a suffix, it's an array
-                    while (suffix.isNotBlank()) {
-                        val arraySize = suffix.substringAfter("[").substringBefore("]").toIntOrNull()
-                        suffix = suffix.substringAfter(']')
-
-                        abiType = if (arraySize != null) {
-                            AbiType.FixedArray(arraySize, abiType)
-                        } else {
-                            AbiType.Array(abiType)
-                        }
-
-                        ret = AbiTypeParameter.Collection(
-                            it.name,
-                            abiType,
-                            ret,
-                            false,
-                        )
-                    }
-
-                    return@map ret
-                }
-
-                else -> {
-                    val type = AbiType.parseType(it.type)
-                    if (it.indexed) {
-                        return@map AbiTypeParameter.fromAbiType(
-                            AbiEvent.getTopicAbiType(type),
-                            it.name,
-                            true,
-                        )
-                    }
-
-                    return@map AbiTypeParameter.fromAbiType(
-                        type,
-                        it.name,
-                        false,
-                    )
-                }
-            }
-        }
+        return structRegistry.toAbiTypeParameters(this)
     }
 
-    private fun AbiTypeParameter.Struct.toUniqueStruct(): AbiTypeParameter.Struct {
-        val name = this.className.simpleName
-        val existing = structs[name]
-        if (existing == null) {
-            structs[name] = this
-            uniqueClassNames.add(name)
-            return this
-        }
-
-        // same abi, can be reused
-        if (existing.abiType == this.abiType) {
-            // copy properties of original struct (param name and indexed flag)
-            return existing.copy(name = this.name, indexed = this.indexed)
-        }
-
-        val uniqueName = getNextUniqueName(name)
-        val uniqueClassName = ClassName(
-            this.className.packageName,
-            // get only the non-struct-name qualifiers, if any
-            *this.className.simpleNames.dropLast(1).toTypedArray(),
-            uniqueName,
-        )
-        val ret = this.copy(className = uniqueClassName)
-        structs[uniqueName] = ret
-        return ret
-    }
-
-    /**
-     * Create unique, non-java-keyword name from [baseName] by appending a number to it. If [baseName] is already unique,
-     * it is returned. Uniqueness is determined by checking if [uniqueClassNames] contains a name. Each new unique name
-     * is added to this set.
-     * */
-    private fun getNextUniqueName(baseName: String): String {
-        if (!isReservedJavaName(baseName) && uniqueClassNames.add(baseName)) {
-            return baseName
-        }
-
-        var uniqueName: String? = null
-        for (i in 1..100) {
-            uniqueName = "${baseName}_$i"
-
-            if (uniqueClassNames.add(uniqueName)) {
-                break
-            }
-        }
-
-        if (uniqueName == null) {
-            throw IllegalStateException("Could not create unique name for $baseName")
-        }
-
-        return uniqueName
-    }
+    private fun getNextUniqueName(baseName: String): String = structRegistry.getNextUniqueName(baseName)
 
     /**
      * Create unique, non-java-keyword function name from [baseName] and function [inputs] java types. If combination of
@@ -1278,21 +1152,6 @@ class AbiContractBuilder(
     }
 
     /**
-     * Checks if [name] is a reserved java keyword or identifier. Manually include "var" since it's missing in the
-     * current version of [SourceVersion] (Temurin JDK 11).
-     * */
-    private fun isReservedJavaName(name: String): Boolean {
-        if (name == "var") {
-            return true
-        }
-        if (!SourceVersion.isName(name)) {
-            return true
-        }
-
-        return false
-    }
-
-    /**
      * Function uniqueness key, containing the function name and the list of input java types.
      * */
     private data class UniqueFunction(val name: String, val inputs: List<TypeName>)
@@ -1311,7 +1170,7 @@ class AbiContractBuilder(
          * Version of the output of this builder and [ErrorLoaderBuilder]. Bump it whenever the output changes, so
          * build tools invalidate previously generated code.
          * */
-        const val OUTPUT_VERSION = "11"
+        const val OUTPUT_VERSION = "12"
 
         /**
          * Name of the [Middleware] extension property generated for [contractName]: the contract name in lower camel

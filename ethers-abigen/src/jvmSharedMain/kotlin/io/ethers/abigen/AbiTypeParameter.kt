@@ -16,6 +16,12 @@ import io.ethers.abi.StructFactory
 
 private val ABI_TYPE_SIMPLE_NAME = AbiType::class.java.simpleName
 
+/**
+ * Members of [ContractStruct] that a struct field must not shadow: `tuple` and `abiType`. A clashing field's
+ * property is prefixed with `_`, while the ABI field name stays the original one.
+ * */
+private val RESERVED_STRUCT_FIELD_NAMES = setOf(ContractStruct::tuple.name, ContractStruct::abiType.name)
+
 sealed interface AbiTypeParameter {
     val name: String
     val apiType: TypeName
@@ -78,12 +84,17 @@ sealed interface AbiTypeParameter {
             }
         }
 
-        fun toAbiStructClass(): TypeSpec = CodeFactory.createClass(className, fields, KModifier.DATA) { builder, _ ->
+        fun toAbiStructClass(kdocTitle: String = "Contract struct"): TypeSpec = CodeFactory.createClass(
+            className,
+            fields,
+            KModifier.DATA,
+            reservedFieldNames = RESERVED_STRUCT_FIELD_NAMES,
+        ) { builder, constructor ->
             builder.addSuperinterface(ContractStruct::class)
 
             builder.addKdoc(
                 CodeBlock.builder()
-                    .add("Contract struct\n\n")
+                    .add("$kdocTitle\n\n")
                     .add("Signature:\n")
                     .add("```solidity\n")
                     .add("    struct $structName {\n        ")
@@ -93,23 +104,30 @@ sealed interface AbiTypeParameter {
                     .build(),
             )
 
-            val tupleInitializer = StringBuilder().append("listOf(")
-            val fromTupleReader = StringBuilder().append("return %T(")
+            // all parameters are named - struct field cannot have an empty name. Referenced via `%N`, so a field
+            // named after a Kotlin keyword is escaped the same way as its constructor parameter.
+            val params = constructor.parameters
+            val tupleInitializer = CodeBlock.of("listOf(${params.joinToString(", ") { "%N" }})", *params.toTypedArray())
+            val fromTupleReader = "return %T(" + fields.indices.joinToString(", ") { "data[$it] as %L" } + ")"
 
-            // all parameters are named - struct field cannot have an empty name
-            fields.forEachIndexed { index, it ->
-                tupleInitializer.append("${it.name}, ")
-                fromTupleReader.append("data[$index] as %L, ")
+            // the class may have been renamed (a reserved name, or a clash with another struct), but the ABI struct
+            // name must stay the original one, since EIP-712 hashes it into the type hash
+            val structInitializer = if (className.simpleName == structName) {
+                CodeBlock.of("%T(%T::class, ::fromTuple, %L)", AbiType.Struct::class, className, getFieldAbiInitializers())
+            } else {
+                CodeBlock.of(
+                    "%T(%T::class, %S, ::fromTuple, %L)",
+                    AbiType.Struct::class,
+                    className,
+                    structName,
+                    getFieldAbiInitializers(),
+                )
             }
-
-            // remove last ", "
-            tupleInitializer.delete(tupleInitializer.length - 2, tupleInitializer.length).append(")")
-            fromTupleReader.delete(fromTupleReader.length - 2, fromTupleReader.length).append(")")
 
             val tupleProperty =
                 PropertySpec.builder(ContractStruct::tuple.name, List::class.parameterizedBy(Any::class))
                     .addModifiers(KModifier.OVERRIDE)
-                    .initializer(tupleInitializer.toString())
+                    .initializer(tupleInitializer)
                     .build()
 
             val abiProperty = PropertySpec.builder(
@@ -129,12 +147,7 @@ sealed interface AbiTypeParameter {
                     )
                         .addModifiers(KModifier.OVERRIDE)
                         .addAnnotation(JvmStatic::class)
-                        .initializer(
-                            "%T(%T::class, ::fromTuple, %L)",
-                            AbiType.Struct::class,
-                            className,
-                            getFieldAbiInitializers(),
-                        )
+                        .initializer(structInitializer)
                         .build(),
                 )
                 .addFunction(
@@ -147,7 +160,7 @@ sealed interface AbiTypeParameter {
                         )
                         .returns(className)
                         .addStatement(
-                            fromTupleReader.toString(),
+                            fromTupleReader,
                             className,
                             *fields.map { it.apiType }.toTypedArray(),
                         )

@@ -49,13 +49,17 @@ class StructsTest : FunSpec({
                 AbiType.Struct.Field("simple", simple),
                 AbiType.Struct.Field("complex", complex),
             )
+            // regression: a struct renamed because its Solidity name is reserved keeps the Solidity name in its ABI
+            // type, which EIP-712 hashes into the type hash. It used to take the renamed class name.
             val classStruct = AbiType.Struct(
                 clazz.typedNestedClass("classStruct"),
+                "class",
                 { throw kotlin.UnsupportedOperationException() },
                 AbiType.Struct.Field("desc", AbiType.String),
             )
             val packageStruct = AbiType.Struct(
                 clazz.typedNestedClass("packageStruct"),
+                "package",
                 { throw kotlin.UnsupportedOperationException() },
                 AbiType.Struct.Field("desc", AbiType.String),
             )
