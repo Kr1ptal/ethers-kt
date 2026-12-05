@@ -33,7 +33,7 @@ import kotlin.jvm.JvmStatic
  * ```kotlin
  * // the account's domain, as returned by its `eip712Domain()`
  * val accountDomain = EIP712Domain("Account", "1", chainId, accountAddress, Bytes(ByteArray(32)))
- * val wrapped = ERC7739.sign(owner, order, appDomain, accountDomain)
+ * val wrapped = owner.signERC7739(order, appDomain, accountDomain) // or ERC7739.sign(owner, ...)
  * // pass `wrapped` as the signature, e.g. to `isValidSignature(EIP712TypedData.from(order, appDomain).signatureHash(), wrapped)`
  * ```
  * */
@@ -187,4 +187,12 @@ object ERC7739 {
             AbiType.Struct.Field("salt", AbiType.FixedBytes(32)),
         )
     }
+}
+
+/**
+ * Sign [contents] per ERC-7739 as the owner of the smart account with [accountDomain], and return the wrapped signature
+ * for the account's `isValidSignature`. Same as [ERC7739.sign].
+ * */
+fun Signer.signERC7739(contents: ContractStruct, appDomain: EIP712Domain, accountDomain: EIP712Domain): Bytes {
+    return ERC7739.sign(this, contents, appDomain, accountDomain)
 }

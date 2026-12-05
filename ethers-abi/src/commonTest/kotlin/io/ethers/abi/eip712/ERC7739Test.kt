@@ -188,6 +188,10 @@ class ERC7739Test : FunSpec({
             Hash(appHash) shouldBe Hash(EIP712TypedData.from(mail, appDomain).signatureHash())
         }
 
+        test("Signer extension is the same as ERC7739.sign") {
+            signer.signERC7739(mail, appDomain, accountDomain) shouldBe ERC7739.sign(signer, mail, appDomain, accountDomain)
+        }
+
         test("rejects separators and contents hashes that are not 32 bytes") {
             shouldThrow<IllegalArgumentException> { ERC7739.wrapSignature(ByteArray(65), ByteArray(31), ByteArray(32), "A(bool a)") }
             shouldThrow<IllegalArgumentException> { ERC7739.wrapSignature(ByteArray(65), ByteArray(32), ByteArray(33), "A(bool a)") }
