@@ -1,0 +1,39 @@
+{
+  "primaryType": "TypedDataSign",
+  "types": {
+    "EIP712Domain": [
+      { "name": "name", "type": "string" },
+      { "name": "version", "type": "string" },
+      { "name": "chainId", "type": "uint256" },
+      { "name": "verifyingContract", "type": "address" }
+    ],
+    "TypedDataSign": [
+      { "name": "contents", "type": "Order" },
+      { "name": "name", "type": "string" },
+      { "name": "version", "type": "string" },
+      { "name": "chainId", "type": "uint256" },
+      { "name": "verifyingContract", "type": "address" },
+      { "name": "salt", "type": "bytes32" }
+    ],
+    "Order": [
+      { "name": "salt", "type": "uint256" },
+      { "name": "maker", "type": "address" },
+      { "name": "signer", "type": "address" },
+      { "name": "tokenId", "type": "uint256" },
+      { "name": "makerAmount", "type": "uint256" },
+      { "name": "takerAmount", "type": "uint256" },
+      { "name": "side", "type": "uint8" },
+      { "name": "signatureType", "type": "uint8" },
+      { "name": "timestamp", "type": "uint256" },
+      { "name": "metadata", "type": "bytes32" },
+      { "name": "builder", "type": "bytes32" }
+    ]
+  },
+  "domain": {
+    "name": "Polymarket CTF Exchange",
+    "version": "2",
+    "chainId": 137,
+    "verifyingContract": "0x4bFb41d5B3570DeFd03C39a9A4D8dE6Bd8B8982E"
+  },
+  "message": {}
+}

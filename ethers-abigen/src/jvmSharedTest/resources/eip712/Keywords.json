@@ -1,0 +1,13 @@
+{
+  "Keywords": [
+    { "name": "class", "type": "uint256" },
+    { "name": "object", "type": "string" },
+    { "name": "fun", "type": "bool" },
+    { "name": "tuple", "type": "bytes" },
+    { "name": "abiType", "type": "int64" },
+    { "name": "nested", "type": "class" }
+  ],
+  "class": [
+    { "name": "in", "type": "address" }
+  ]
+}

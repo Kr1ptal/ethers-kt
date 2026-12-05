@@ -1,0 +1,14 @@
+{
+  "Group": [
+    { "name": "title", "type": "string" },
+    { "name": "members", "type": "Member[]" },
+    { "name": "leaders", "type": "Member[2]" },
+    { "name": "rotations", "type": "Member[][2]" },
+    { "name": "scores", "type": "uint256[]" },
+    { "name": "tags", "type": "bytes32[3]" }
+  ],
+  "Member": [
+    { "name": "name", "type": "string" },
+    { "name": "account", "type": "address" }
+  ]
+}

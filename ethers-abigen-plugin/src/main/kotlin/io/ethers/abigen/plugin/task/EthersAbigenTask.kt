@@ -3,7 +3,9 @@ package io.ethers.abigen.plugin.task
 import io.ethers.abigen.AbiContractBuilder
 import io.ethers.abigen.ErrorLoaderBuilder
 import io.ethers.abigen.plugin.source.AbiSourceProvider
+import io.ethers.abigen.plugin.source.EIP712DirectorySource
 import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.ProjectLayout
 import org.gradle.api.model.ObjectFactory
@@ -33,7 +35,7 @@ abstract class EthersAbigenTask @Inject constructor(private val executor: Worker
 
     init {
         group = "ethers"
-        description = "Generate Kotlin code from Solidity ABI files"
+        description = "Generate Kotlin code from Solidity ABI files and EIP-712 type definitions"
     }
 
     /**
@@ -41,6 +43,12 @@ abstract class EthersAbigenTask @Inject constructor(private val executor: Worker
      * */
     @get:Nested
     abstract val sourceProviders: ListProperty<AbiSourceProvider>
+
+    /**
+     * EIP-712 type sources. Every typed-data JSON file found by these sources generates Kotlin structs.
+     * */
+    @get:Nested
+    abstract val eip712Sources: ListProperty<EIP712DirectorySource>
 
     /**
      * Remapping of function names. This is useful when the ABI contains functions names that produce optimized
@@ -121,9 +129,14 @@ abstract class EthersAbigenTask @Inject constructor(private val executor: Worker
         val resultsDir = resultsDirectory.get().asFile.apply { mkdirs() }
         val queue = executor.noIsolation()
 
+        // every generated file is named after its class, so an EIP-712 types file must not share its name and package
+        // with another one or with a contract, or one would overwrite the other. Clashing ABIs are left alone, as before
+        val generatedClasses = HashMap<String, String>()
+
         // TODO parallelize this
         sourceProviders.get().forEach { provider ->
             provider.getSources().forEach { source ->
+                generatedClasses["${source.destinationPackage}.${source.contractName}"] = File(source.abiUrl.toURI()).path
                 val resultFile = File(resultsDir, UUID.randomUUID().toString())
                 results.add(resultFile)
 
@@ -134,6 +147,23 @@ abstract class EthersAbigenTask @Inject constructor(private val executor: Worker
                     it.generateMiddlewareExtensions.set(generateMiddlewareExtensions)
                     it.errorLoaderName.set(errorLoaderBuilder.canonicalName)
                     it.canonicalNameFile.set(resultFile)
+                }
+            }
+        }
+
+        eip712Sources.get().forEach { eip712Source ->
+            eip712Source.getSources().forEach { source ->
+                val canonicalName = "${source.destinationPackage}.${source.wrapperName}"
+                val previous = generatedClasses.put(canonicalName, source.toString())
+                if (previous != null) {
+                    throw GradleException(
+                        "Both $previous and $source generate $canonicalName, rename one of them or move it to another package",
+                    )
+                }
+
+                queue.submit(EIP712Work::class.java) {
+                    it.types.set(source)
+                    it.destination.set(destDir)
                 }
             }
         }

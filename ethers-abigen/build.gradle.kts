@@ -8,6 +8,7 @@ val generatedPackage = "io.ethers.abigen.gen"
 
 // The same fixtures the JVM-side tests compile in-memory via `AbigenCompiler`.
 val abiDir = layout.projectDirectory.dir("src/jvmSharedTest/resources/abi")
+val eip712Dir = layout.projectDirectory.dir("src/jvmSharedTest/resources/eip712")
 
 // Must live under `build/generated` - `ktlint-conventions` excludes that path, and generated code is not
 // formatted to this project's ktlint config.
@@ -21,10 +22,13 @@ val generatedSourceDir = layout.buildDirectory.dir("generated/source/abigen/comm
 // `io.kriptal.ethers.abigen-plugin`, because a Gradle plugin cannot be applied to a project of the build that
 // defines it.
 val generateContractWrappers by tasks.registering(JavaExec::class) {
-    description = "Generates contract wrappers for the test ABIs into the commonTest source set."
+    description = "Generates contract wrappers and EIP-712 structs for the test fixtures into the commonTest source set."
 
     inputs.dir(abiDir)
         .withPropertyName("abis")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(eip712Dir)
+        .withPropertyName("eip712Types")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(generatedSourceDir).withPropertyName("generatedSources")
     outputs.cacheIf { true }
@@ -36,11 +40,12 @@ val generateContractWrappers by tasks.registering(JavaExec::class) {
     // copied to locals, so the lambda does not capture the build script - the configuration cache cannot
     // serialize script object references
     val abiPath = abiDir.asFile.absolutePath
+    val eip712Path = eip712Dir.asFile.absolutePath
     val outputDir = generatedSourceDir
     val packageName = generatedPackage
     argumentProviders.add(
         CommandLineArgumentProvider {
-            listOf(abiPath, outputDir.get().asFile.absolutePath, packageName)
+            listOf(abiPath, outputDir.get().asFile.absolutePath, packageName, "--eip712-dir=$eip712Path")
         },
     )
 }

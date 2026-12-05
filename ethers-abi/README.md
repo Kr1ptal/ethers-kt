@@ -66,7 +66,9 @@ decode ABI data without generated wrappers. It brings `ethers-core`, `ethers-pro
 
 - **Typed data from any struct**: `EIP712TypedData.from(struct, domain)` or `struct.toEIP712TypedData(domain)` for any
   `ContractStruct`, generated or hand-written. A hand-written struct sets its EIP-712 type name with the `name` argument
-  of `AbiType.Struct` (any string, e.g. `"Exchange:Withdraw"`), and defaults to the class's simple name.
+  of `AbiType.Struct` (any string, e.g. `"Exchange:Withdraw"`), and defaults to the class's simple name. Structs that
+  appear in no contract ABI need not be written by hand: the abigen plugin generates them from the EIP-712 typed-data
+  JSON in `src/main/eip712` (see [ethers-abigen-plugin](../ethers-abigen-plugin/README.md#eip-712-structs)).
 - **Domain**: `EIP712Domain`, all fields optional (`name`, `version`, `chainId`, `verifyingContract`, `salt`);
   `separator` is the domain separator.
 - **Signing**: `Signer.signTypedData(typedData)` or `EIP712TypedData.sign(signer)` with any `Signer` from

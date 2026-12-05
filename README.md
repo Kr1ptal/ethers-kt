@@ -162,9 +162,9 @@ entries below point to them.
 **Code generation**
 
 - [ethers-abigen-plugin](ethers-abigen-plugin/README.md): Gradle plugin generating contract wrappers from JSON-ABI files
-  or a Foundry project, and Solana program bindings from Anchor IDL files.
-- [ethers-abigen](ethers-abigen/README.md): the contract wrapper generator behind the plugin, also usable from the
-  command line. JVM build-time tool.
+  or a Foundry project, structs from EIP-712 typed-data JSON, and Solana program bindings from Anchor IDL files.
+- [ethers-abigen](ethers-abigen/README.md): the contract wrapper and EIP-712 struct generator behind the plugin, also
+  usable from the command line. JVM build-time tool.
 - [ethers-solana-idl](ethers-solana-idl/README.md): the Solana IDL reader and bindings generator behind the plugin.
   JVM build-time tool.
 
