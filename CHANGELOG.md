@@ -22,6 +22,26 @@ Sections:
 ### Security = Security patches.
 -->
 
+## [2.4.0] - 2026-12-06
+
+### Bug Fixes
+
+- [**breaking**] Lowercase leading acronym in middleware extension names (#615)
+
+### Documentation
+
+- Index the feature set of every module (#614)
+
+### Features
+
+- Generate structs from EIP-712 typed-data JSON (#616)
+- ERC-7739 wrapped signatures for smart accounts (#617)
+
+### Performance
+
+- Cache EIP-712 type hash on AbiType.Struct (#612)
+- EIP-712 benchmark, and reduce hashing allocations and time (#613)
+
 ## [2.3.0] - 2026-11-27
 
 ### Bug Fixes
