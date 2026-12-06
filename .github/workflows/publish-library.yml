@@ -2,6 +2,11 @@ name: Deploy SNAPSHOT and new releases to Maven Central and Gradle Plugin Portal
 
 # Every push to master deploys its snapshot. Releases are deployed by publish-release.yml, which calls this workflow
 # with the release tag and version. Tag pushes are deliberately not a trigger, so a release can never be deployed twice.
+#
+# A release deploys to two repositories in turn, so a run can fail after the first one accepted it. Each deploy step
+# therefore skips a version that its repository already has, which makes re-running the failed job safe. To finish a
+# release whose run cannot be re-run, dispatch this workflow on master with the release tag and version:
+# `gh workflow run publish-library.yml -f ref=v2.3.0 -f version=2.3.0`.
 on:
   push:
     branches:
@@ -9,6 +14,10 @@ on:
 
   workflow_dispatch: # Allow manual triggering
     inputs:
+      ref:
+        description: Release tag to build and publish, e.g. v2.3.0 (defaults to the branch the workflow runs on)
+        type: string
+        required: false
       version:
         description: Version to publish, e.g. 2.3.0 when run on the tag v2.3.0 (defaults to the one in gradle.properties)
         type: string
@@ -48,11 +57,17 @@ jobs:
       - name: Resolve version
         id: version
         env:
+          INPUT_REF: ${{ inputs.ref }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           version="${INPUT_VERSION:-$(sed -n 's/^VERSION_NAME=//p' gradle.properties)}"
           if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-SNAPSHOT)?$ ]]; then
             echo "::error::Version must look like 1.2.3 or 1.2.3-SNAPSHOT, got '$version'"
+            exit 1
+          fi
+          # A release is built from its own tag, so that a typo cannot publish one version's code as another.
+          if [[ -n $INPUT_REF && $version != *-SNAPSHOT && $INPUT_REF != "v$version" ]]; then
+            echo "::error::Release $version must be built from tag v$version, got '$INPUT_REF'"
             exit 1
           fi
           if [[ $version == *-SNAPSHOT ]]; then release=false; else release=true; fi
@@ -61,6 +76,22 @@ jobs:
           echo "Publishing $version, release: $release"
 
       - uses: ./.github/actions/environment-setup
+
+      # Written here, not kept in the repository, since a release dispatched to finish it checks out a tag that may
+      # predate it. `published <url>` exits with 0 if the repository serves <url>, 1 if not, and 2 if it cannot tell.
+      - name: Define the published check
+        run: |
+          cat > "$RUNNER_TEMP/published.sh" <<'SCRIPT'
+          published() {
+            local status
+            status=$(curl --silent --location --output /dev/null --write-out '%{http_code}' --retry 3 --retry-all-errors "$1" || true)
+            case $status in
+              200) return 0 ;;
+              404) return 1 ;;
+              *) echo "::warning::Could not tell whether $1 is published, got HTTP status '$status'"; return 2 ;;
+            esac
+          }
+          SCRIPT
 
       - name: Build project
         run: ./gradlew clean build --no-watch-fs --stacktrace
@@ -72,13 +103,23 @@ jobs:
         run: ./gradlew publish -PethersPublishing --no-watch-fs --stacktrace
 
       - name: Deploy to Maven Central
+        # Maven Central rejects a version it already has. A release it accepted before syncs to repo1 within about
+        # half an hour; until then, a re-run fails here and should be retried later.
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           JRELEASER_GPG_PUBLIC_KEY: ${{ secrets.JRELEASER_GPG_PUBLIC_KEY }}
           JRELEASER_GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
           JRELEASER_GPG_PASSPHRASE: ${{ secrets.JRELEASER_GPG_PASSPHRASE }}
-        run: ./gradlew jreleaserDeploy --no-watch-fs --stacktrace
+        run: |
+          source "$RUNNER_TEMP/published.sh"
+          version=$ORG_GRADLE_PROJECT_VERSION_NAME
+          # every release publishes the BOM
+          if [[ $version != *-SNAPSHOT ]] && published "https://repo1.maven.org/maven2/io/kriptal/ethers/ethers-bom/$version/ethers-bom-$version.pom"; then
+            echo "Maven Central already has $version, skipping"
+            exit 0
+          fi
+          ./gradlew jreleaserDeploy --no-watch-fs --stacktrace
 
       # The Gradle Plugin Portal takes no snapshots.
       - name: Publish Gradle Plugins
@@ -90,4 +131,21 @@ jobs:
           ORG_GRADLE_PROJECT_signingKey: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
           ORG_GRADLE_PROJECT_signingKeyPassword: ${{ secrets.JRELEASER_GPG_PASSPHRASE }}
           ORG_GRADLE_PROJECT_signingKeyId: ${{ secrets.JRELEASER_GPG_KEY_ID }}
-        run: ./gradlew publishPlugins --no-watch-fs --stacktrace
+        # The portal is retried, since a network error there fails the run after Maven Central took the release. An
+        # attempt that failed after the portal accepted the upload is caught by the check before the next one.
+        run: |
+          source "$RUNNER_TEMP/published.sh"
+          version=$ORG_GRADLE_PROJECT_VERSION_NAME
+          marker=io.kriptal.ethers.abigen-plugin.gradle.plugin
+          for attempt in 1 2 3; do
+            if published "https://plugins.gradle.org/m2/io/kriptal/ethers/abigen-plugin/$marker/$version/$marker-$version.pom"; then
+              echo "The Gradle Plugin Portal already has $version, skipping"
+              exit 0
+            fi
+            if ./gradlew publishPlugins --no-watch-fs --stacktrace; then exit 0; fi
+            if [[ $attempt -lt 3 ]]; then
+              echo "::warning::Publishing the Gradle plugins failed, retrying in a minute (attempt $attempt of 3)"
+              sleep 60
+            fi
+          done
+          exit 1

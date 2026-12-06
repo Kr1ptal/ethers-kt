@@ -224,7 +224,14 @@ Maintainers cut a release by merging a release pull request:
 
 Merging starts [publish-release.yml](.github/workflows/publish-release.yml), which tags the merge commit `v2.3.0`,
 publishes it to Maven Central and the Gradle Plugin Portal, and creates the GitHub release with the changelog section as
-its notes. The push to `master` deploys the new snapshot as usual. If a job fails, re-run the failed jobs of that run.
+its notes. The push to `master` deploys the new snapshot as usual. If a job fails, re-run the failed jobs of that run:
+the deploy skips each repository that already has the version, so a release that reached Maven Central but not the
+Gradle Plugin Portal only publishes the plugin. Maven Central takes up to half an hour to serve a release it accepted,
+and a re-run started before then fails at its deploy step again.
+
+If a run cannot be re-run, finish the release by running the deploy from `master` with its tag,
+`gh workflow run publish-library.yml -f ref=v2.3.0 -f version=2.3.0`, then create its GitHub release:
+`gh release create v2.3.0 --title v2.3.0 --notes-file <(scripts/release-version.sh notes 2.3.0) --verify-tag`.
 
 ### Release notes
 
