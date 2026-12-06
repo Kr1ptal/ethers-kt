@@ -1,0 +1,45 @@
+[
+  {
+    "type": "function",
+    "name": "open",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "position",
+        "type": "tuple",
+        "internalType": "struct Position.Position",
+        "components": [
+          { "name": "owner", "type": "address", "internalType": "address" },
+          {
+            "name": "legs",
+            "type": "tuple[]",
+            "internalType": "struct Position.Leg[]",
+            "components": [
+              { "name": "market", "type": "uint256", "internalType": "uint256" },
+              { "name": "size", "type": "int256", "internalType": "int256" }
+            ]
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct Position.Position",
+        "components": [
+          { "name": "owner", "type": "address", "internalType": "address" },
+          {
+            "name": "legs",
+            "type": "tuple[]",
+            "internalType": "struct Position.Leg[]",
+            "components": [
+              { "name": "market", "type": "uint256", "internalType": "uint256" },
+              { "name": "size", "type": "int256", "internalType": "int256" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

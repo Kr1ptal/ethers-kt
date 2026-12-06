@@ -1,7 +1,7 @@
 # ethers-abigen-plugin
 
 Gradle plugin (`io.kriptal.ethers.abigen-plugin`) that generates, during the build, type-safe Kotlin contract wrappers
-from JSON-ABI files (with `ethers-abigen`) and Kotlin bindings for Solana programs from IDL files (with
+from JSON-ABI files and structs from EIP-712 typed-data JSON (with `ethers-abigen`), and Kotlin bindings for Solana programs from IDL files (with
 `ethers-solana-idl`). It works in Kotlin Multiplatform, JVM and Android projects. Apply it as a plugin, not as a
 dependency; the generated code needs `ethers-abi` (EVM) or `ethers-solana` (Solana) at runtime.
 
@@ -13,6 +13,10 @@ dependency; the generated code needs `ethers-abi` (EVM) or `ethers-solana` (Sola
 - **ABI sources**: `directorySource(path)` (default `src/main/abi`; package from the directory structure, or
   `packageOverride`), and `foundrySource(destinationPackage)`, which runs `forge build` on a Foundry project
   (`foundryRoot`, default `src/main/solidity`; `foundryProfile`; `contractGlobFilters`) and reads its artifacts.
+- **EIP-712 structs**: `eip712DirectorySource(path)` (default `src/main/eip712`; package from the directory structure,
+  or `packageOverride`) generates Kotlin structs from EIP-712 typed-data JSON, for types that appear in no contract
+  ABI. Each file becomes an object named after it, e.g. `PolymarketOrders.json` -> `PolymarketOrders.Order`. Details
+  below.
 - **Generation options**: `outputDir`, `functionRenames`, `generateMiddlewareExtensions` (call contracts as
   `provider.uniswapV2Pair.getReserves(pairAddress)`), and `abiReader` for other ABI file formats.
 - **Solana program bindings**: the `ethersSolanaIdl` extension and task generate one program object per Anchor IDL
@@ -74,6 +78,58 @@ ethersAbigen {
     // by default, it supports reading Foundry, Hardhat, and Etherscan artifacts
     abiReader { uri ->
         // read JsonAbi from uri
+    }
+
+    // set by default: EIP-712 typed-data JSON files, see below
+    eip712DirectorySource("src/main/eip712")
+}
+```
+
+### EIP-712 structs
+
+Many EIP-712 types never appear in a contract ABI: off-chain messages such as Polymarket's `ClobAuth`, ERC-7739
+`TypedDataSign` wrappers, or a signed struct that is a prefix of the on-chain one. The `ethersAbigen` task also
+generates Kotlin structs for those, from the same typed-data JSON that SDKs pass to `eth_signTypedData_v4`. It reads the
+`*.json` files in `src/main/eip712`, each either a full typed-data document (`domain`, `message` and `primaryType` are
+ignored) or a bare `types` object:
+
+```json
+{
+  "Order": [
+    { "name": "salt", "type": "uint256" },
+    { "name": "maker", "type": "address" },
+    { "name": "metadata", "type": "bytes32" }
+  ],
+  "TypedDataSign": [
+    { "name": "contents", "type": "Order" },
+    { "name": "salt", "type": "bytes32" }
+  ]
+}
+```
+
+Each file generates an object named after the file, with a struct class nested in it for every type except
+`EIP712Domain`, which is `io.ethers.abi.eip712.EIP712Domain`. The directory structure is used as package structure, so
+`src/main/eip712/com/example/PolymarketOrders.json` generates `com.example.PolymarketOrders.Order` and
+`com.example.PolymarketOrders.TypedDataSign`. The structs are the same classes abigen generates for ABI structs, so
+they work with `EIP712TypedData.from(struct, domain)`, `EIP712Codec` and `Signer.signTypedData`:
+
+```kotlin
+val order = PolymarketOrders.Order(salt = salt, maker = signer.address, metadata = metadata)
+val signature = signer.signTypedData(EIP712TypedData.from(order, domain))
+```
+
+Type references (`Order`, `Order[]`, `Order[3]`) resolve within the file. An unknown or cyclic type, a non-canonical
+one (`uint` instead of `uint256`) or malformed JSON fails the build, naming the file, struct and field. A file that
+generates the same class as a contract wrapper or another file of the same package fails as well.
+
+```kotlin
+ethersAbigen {
+    // set by default; eip712DirectorySource adds to it, and `eip712Sources.set(...)` replaces it
+    eip712DirectorySource("src/main/eip712")
+
+    // an additional source, generated into a fixed package regardless of the directory structure
+    eip712DirectorySource("src/main/typed-data") {
+        packageOverride = "com.example.signing"
     }
 }
 ```

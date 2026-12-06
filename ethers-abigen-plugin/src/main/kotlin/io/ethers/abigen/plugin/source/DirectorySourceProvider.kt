@@ -1,9 +1,12 @@
 package io.ethers.abigen.plugin.source
 
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileTree
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.IgnoreEmptyDirectories
 import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -24,17 +27,29 @@ abstract class DirectorySourceProvider : AbiSourceProvider {
     abstract val packageOverride: Property<String>
 
     /**
-     * Directory containing the ABI files. Path is relative to the project root directory.
+     * Directory containing the ABI files. Path is relative to the project root directory. A missing directory
+     * contains no ABIs.
+     * */
+    @get:Internal
+    abstract val sourceDirectory: DirectoryProperty
+
+    /**
+     * The ABI files in [sourceDirectory]. A file tree rather than an input directory, so a missing directory is empty
+     * instead of failing validation: the task also runs for EIP-712 types alone, see `EIP712DirectorySource`.
      * */
     @get:SkipWhenEmpty
+    @get:IgnoreEmptyDirectories
     @get:PathSensitive(PathSensitivity.RELATIVE)
-    @get:InputDirectory
-    abstract val sourceDirectory: DirectoryProperty
+    @get:InputFiles
+    val abiFiles: FileTree
+        get() = sourceDirectory.asFileTree
 
     override fun getSources(): List<AbiSource> {
         val ret = ArrayList<AbiSource>()
 
         val dir = sourceDirectory.get().asFile
+        if (!dir.isDirectory) return ret
+
         dir.walkTopDown().filter(File::isFile).forEach { file ->
             val contractName = file.nameWithoutExtension
 

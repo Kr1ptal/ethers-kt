@@ -3,12 +3,15 @@ package io.ethers.abigen
 import io.ethers.abigen.reader.JsonAbiReaderRegistry
 import java.io.File
 
+private const val EIP712_DIR_OPTION = "--eip712-dir="
+
 /**
  * Headless entry point for [AbiContractBuilder]: generates a contract wrapper for every JSON-ABI file in a
- * directory, plus the custom error loader tying them together.
+ * directory, plus the custom error loader tying them together. With `--eip712-dir=<dir>`, it also generates an
+ * [EIP712TypesBuilder] wrapper for every EIP-712 types file in that directory.
  *
  * ```
- * <abi-directory> <output-directory> <package-name> [loader-prefix]
+ * <abi-directory> <output-directory> <package-name> [loader-prefix] [--eip712-dir=<eip712-directory>]
  * ```
  *
  * The `io.kriptal.ethers.abigen-plugin` Gradle plugin is the supported way to generate wrappers during a build.
@@ -17,28 +20,26 @@ import java.io.File
  * as a plain JVM process.
  * */
 fun main(args: Array<String>) {
-    require(args.size == 3 || args.size == 4) {
-        "Usage: <abi-directory> <output-directory> <package-name> [loader-prefix]"
+    val eip712Dir = args.lastOrNull { it.startsWith(EIP712_DIR_OPTION) }?.let { File(it.removePrefix(EIP712_DIR_OPTION)) }
+    val positional = args.filterNot { it.startsWith(EIP712_DIR_OPTION) }
+    require(positional.size == 3 || positional.size == 4) {
+        "Usage: <abi-directory> <output-directory> <package-name> [loader-prefix] [$EIP712_DIR_OPTION<eip712-directory>]"
     }
 
-    val abiDir = File(args[0])
-    val outputDir = File(args[1])
-    val packageName = args[2]
-    val loaderPrefix = if (args.size == 4) args[3] else "Default"
+    val abiDir = File(positional[0])
+    val outputDir = File(positional[1])
+    val packageName = positional[2]
+    val loaderPrefix = if (positional.size == 4) positional[3] else "Default"
 
     require(abiDir.isDirectory) { "Not a directory: $abiDir" }
+    require(eip712Dir == null || eip712Dir.isDirectory) { "Not a directory: $eip712Dir" }
 
     outputDir.deleteRecursively()
     outputDir.mkdirs()
 
     val errorLoaderBuilder = ErrorLoaderBuilder(loaderPrefix, outputDir)
 
-    // sorted so the generated loader lists contracts in a stable order, keeping the task output reproducible
-    val abiFiles = abiDir.walkTopDown()
-        .filter { it.isFile && it.extension == "json" }
-        .sortedBy { it.name }
-
-    for (abiFile in abiFiles) {
+    for (abiFile in jsonFiles(abiDir)) {
         val abi = JsonAbiReaderRegistry.readAbiOrNull(abiFile.toURI().toURL())
             ?: throw IllegalArgumentException("Invalid ABI: ${abiFile.path}")
 
@@ -55,4 +56,17 @@ fun main(args: Array<String>) {
     }
 
     errorLoaderBuilder.build()
+
+    if (eip712Dir != null) {
+        for (typesFile in jsonFiles(eip712Dir)) {
+            val types = EIP712TypesBuilder.fromJson(typesFile.readText(), typesFile.path)
+            EIP712TypesBuilder(typesFile.name.removeSuffix(".json"), packageName, outputDir, types).build()
+        }
+    }
 }
+
+// sorted so the generated loader lists contracts in a stable order, keeping the task output reproducible
+private fun jsonFiles(dir: File): List<File> = dir.walkTopDown()
+    .filter { it.isFile && it.extension == "json" }
+    .sortedBy { it.name }
+    .toList()

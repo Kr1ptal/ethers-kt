@@ -21,6 +21,18 @@ directly only to run the generator programmatically. The generated code itself i
 - **Deployment**: when the ABI artifact has bytecode, a static `deploy(provider, ...)` returning `ConstructorCall` or
   `PayableConstructorCall`, and a `CONSTRUCTOR_ABI` constant.
 - **Structs**: a data class per struct implementing `ContractStruct`, usable as EIP-712 typed data (see ethers-abi).
+  A struct renamed in Kotlin because its name is reserved (`class` -> `classStruct`) keeps its Solidity name in
+  `AbiType.Struct`, so its EIP-712 type hash is correct.
+- **EIP-712 types**: `EIP712TypesBuilder.fromJson(json, sourceName)` parses EIP-712 typed-data JSON, either a full
+  `eth_signTypedData_v4` document (`domain`, `message` and `primaryType` are ignored) or a bare `types` object, and
+  `EIP712TypesBuilder(wrapperName, packageName, destination, types).build()` writes an `object` named `wrapperName`
+  with a struct class nested in it for every type except `EIP712Domain` (that is `io.ethers.abi.eip712.EIP712Domain`).
+  The structs come from the same generator as ABI structs, so they work with `EIP712TypedData.from`, `EIP712Codec`
+  and `Signer.signTypedData`, and cover types that appear in no contract ABI: off-chain messages, ERC-7739
+  `TypedDataSign` wrappers, or a signed struct that is a prefix of the on-chain one. Nested types (`Person`,
+  `Person[]`, `Person[3]`) resolve within the file; unknown, non-canonical (`uint`) and cyclic types fail with the file,
+  struct and field. Fields named after Kotlin keywords are escaped, and ones named `tuple` or `abiType` get a `_`
+  prefix, keeping their EIP-712 name.
 - **Events**: a class per event (anonymous and overloaded included) under a sealed `<Contract>.Event`, each an
   `EventFactory` with `filter(provider)`, `decodeOrNull` and `tryDecode`. Events with indexed parameters get a typed
   `Filter` with one method per indexed parameter, e.g. `Transfer.filter(provider).from(owner)`. The companion has
@@ -35,7 +47,8 @@ directly only to run the generator programmatically. The generated code itself i
 - **Multicall3**: every generated function call is a `Multicall3.Aggregatable`, so it can be batched with
   `Multicall3.aggregate` (ethers-abi).
 - **Command-line entry point**: `AbigenCli.kt` (`io.ethers.abigen.AbigenCliKt`, JVM),
-  `<abi-directory> <output-directory> <package-name> [loader-prefix]`, for builds that cannot apply the Gradle plugin.
+  `<abi-directory> <output-directory> <package-name> [loader-prefix] [--eip712-dir=<dir>]`, for builds that cannot
+  apply the Gradle plugin.
 
 ## 💻 Example
 
@@ -52,6 +65,17 @@ val canonicalName = AbiContractBuilder(
     artifact = abi,
     functionRenames = emptyMap(),
 ).build()
+```
+
+Generate structs from EIP-712 types, e.g. the `types` that an SDK passes to `eth_signTypedData_v4`:
+
+```kotlin
+val file = File("src/main/eip712/PolymarketOrders.json")
+val types = EIP712TypesBuilder.fromJson(file.readText(), file.path)
+
+// generates `io.ethers.abigen.test.PolymarketOrders`, with a nested class per type, e.g. `PolymarketOrders.Order`
+EIP712TypesBuilder(file.nameWithoutExtension, "io.ethers.abigen.test", File("build/generated/source/ethers/main/kotlin"), types)
+    .build()
 ```
 
 ## More

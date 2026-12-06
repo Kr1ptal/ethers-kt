@@ -1,0 +1,8 @@
+{
+  "ClobAuth": [
+    { "name": "address", "type": "address" },
+    { "name": "timestamp", "type": "string" },
+    { "name": "nonce", "type": "uint256" },
+    { "name": "message", "type": "string" }
+  ]
+}
