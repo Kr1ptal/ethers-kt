@@ -45,7 +45,7 @@ val generateContractWrappers by tasks.registering(JavaExec::class) {
     val packageName = generatedPackage
     argumentProviders.add(
         CommandLineArgumentProvider {
-            listOf(abiPath, outputDir.get().asFile.absolutePath, packageName, "--eip712-dir=$eip712Path")
+            listOf(abiPath, outputDir.get().asFile.absolutePath, packageName, "--eip712-dir=$eip712Path", "--kotlinx-serialization")
         },
     )
 }

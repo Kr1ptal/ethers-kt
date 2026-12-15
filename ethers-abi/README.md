@@ -62,6 +62,14 @@ decode ABI data without generated wrappers. It brings `ethers-core`, `ethers-pro
   across all registered errors. Generated wrappers register theirs in `CustomErrorFactoryResolver`; add other sources
   (e.g. a 4byte lookup) with `CustomErrorRegistry.prependResolver` / `appendResolver` and a `CustomErrorResolver`.
 
+### JSON (`io.ethers.abi`)
+
+- **JSON form of ABI values**: `AbiJson.encode(type, value)` / `AbiJson.decode(type, element)` convert values of any
+  `AbiType` to and from a kotlinx.serialization `JsonElement`. `AbiJsonException` has the path of an invalid value.
+- **Serializers**: generated structs, events and custom errors are `@Serializable` when the abigen plugin's
+  `kotlinxSerialization` is enabled (see [ethers-abigen-plugin](../ethers-abigen-plugin/README.md#json-form)). For a
+  hand-written `ContractStruct`, declare `object OrderJson : StructJsonSerializer<Order>("Order", Order)`.
+
 ### EIP-712 typed data (`io.ethers.abi.eip712`)
 
 - **Typed data from any struct**: `EIP712TypedData.from(struct, domain)` or `struct.toEIP712TypedData(domain)` for any
@@ -87,6 +95,45 @@ decode ABI data without generated wrappers. It brings `ethers-core`, `ethers-pro
   `isValidSignature`. `ERC7739.wrapSignature` wraps a signature obtained elsewhere (e.g. a wallet's
   `eth_signTypedData_v4` of the `TypedDataSign` JSON), and `ERC7739.contentsDescription` picks implicit or explicit
   mode by how the contents types sort.
+
+## JSON form of ABI values
+
+| ABI type | JSON |
+|---|---|
+| `address` | `0x`-prefixed lowercase hex string; any case is read, without verifying a checksum |
+| `bool` | boolean; the strings `"true"` and `"false"` are read as well |
+| `int<N>`, `uint<N>` | decimal string such as `"-42"`, whatever the size; a JSON integer is read as well |
+| `bytes`, `bytes<N>` | `0x`-prefixed hex string, of exactly N bytes for `bytes<N>` |
+| `string` | string |
+| `T[]`, `T[N]` | array, of exactly N elements for `T[N]` |
+| struct | object keyed by the ABI field names, also where the Kotlin property is renamed |
+| custom error | `{"errorName": "...", "args": {...}}`, with `args` keyed by the argument names; an unnamed argument at position `i` is `arg<i>` |
+| event | the JSON of its `Log`, plus `args`, as for a custom error |
+
+Values out of range, missing fields and unknown keys are rejected, the last unless the `Json` instance has
+`ignoreUnknownKeys`. The form of a struct is a valid EIP-712 `message`, and the `message` of an `EIP712TypedData`
+created from a struct reads back into it.
+
+An event looks as follows, with the log fields as JSON-RPC returns them (hex quantities), and can also be read as a plain
+`Log` by a `Json` instance that ignores unknown keys:
+
+```json
+{
+  "address": "0x...", "topics": ["0xddf2..."], "data": "0x...", "blockHash": "0x...", "blockNumber": "0x1171b41",
+  "transactionHash": "0x...", "transactionIndex": "0x8f", "logIndex": "0x135",
+  "args": { "from": "0x...", "to": "0x...", "value": "1000000" }
+}
+```
+
+Log fields at their default (no `topics`, unknown `blockTimestamp`, `removed` being false) are left out. A decoded event
+takes its arguments from `args`, without checking them against the log. For JSON from an untrusted source, decode the
+log instead: `Transfer.decodeOrNull(transfer.log)`. An indexed argument of a dynamic type is its `bytes32` hash, as in the
+event class.
+
+Generated sealed `<Contract>.Error` and `<Contract>.Event` types have the form of the concrete error or event, and decode
+into it: an error is found by `errorName`, an event by matching its log, so one built with a made up log only decodes as
+its concrete type. Overloaded errors and anonymous events are told apart by their arguments; JSON that fits more than
+one is rejected, and has to be decoded as the concrete type.
 
 ## Abi Types <=> Kotlin Types
 

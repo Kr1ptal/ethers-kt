@@ -1,0 +1,27 @@
+[
+  {
+    "type": "event",
+    "name": "Renamed",
+    "anonymous": false,
+    "inputs": [
+      { "name": "address", "type": "address", "indexed": false },
+      { "name": "", "type": "uint256", "indexed": false },
+      { "name": "log", "type": "string", "indexed": false },
+      { "name": "fun", "type": "bool", "indexed": false }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "Unnamed",
+    "inputs": [
+      { "name": "", "type": "uint256" },
+      { "name": "", "type": "int8" },
+      {
+        "name": "value",
+        "type": "tuple",
+        "internalType": "struct ArgumentNames.JsonSerializer",
+        "components": [{ "name": "value", "type": "uint256" }]
+      }
+    ]
+  }
+]

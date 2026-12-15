@@ -11,9 +11,15 @@ import javax.lang.model.SourceVersion
  *
  * Shared by [AbiContractBuilder], whose structs come from contract ABIs, and [EIP712TypesBuilder], which translates
  * EIP-712 type definitions to the same components, so both emit identical struct classes.
+ *
+ * Classes whose name is in [reservedClassNames] are renamed, like those named after a Java keyword.
  * */
-internal class AbiStructRegistry(private val packageName: String, private val ownerName: String) {
-    private val uniqueClassNames = HashSet<String>()
+internal class AbiStructRegistry(
+    private val packageName: String,
+    private val ownerName: String,
+    private val reservedClassNames: Set<String> = emptySet(),
+) {
+    private val uniqueClassNames = HashSet(reservedClassNames)
     private val structs = HashMap<String, AbiTypeParameter.Struct>()
 
     /**
@@ -42,7 +48,7 @@ internal class AbiStructRegistry(private val packageName: String, private val ow
                         .substringBefore("[")
 
                     var normalizedName = structName
-                    if (isReservedJavaName(normalizedName)) {
+                    if (isReservedJavaName(normalizedName) || normalizedName in reservedClassNames) {
                         normalizedName = "${normalizedName}Struct"
                     }
 

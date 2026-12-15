@@ -84,7 +84,13 @@ sealed interface AbiTypeParameter {
             }
         }
 
-        fun toAbiStructClass(kdocTitle: String = "Contract struct"): TypeSpec = CodeFactory.createClass(
+        /**
+         * The struct class, with a JSON form of serial name [jsonSerialName] unless that is null.
+         * */
+        fun toAbiStructClass(
+            kdocTitle: String = "Contract struct",
+            jsonSerialName: String? = null,
+        ): TypeSpec = CodeFactory.createClass(
             className,
             fields,
             KModifier.DATA,
@@ -171,6 +177,8 @@ sealed interface AbiTypeParameter {
             builder.addProperty(tupleProperty)
             builder.addProperty(abiProperty)
             builder.addType(companion)
+
+            jsonSerialName?.let { JsonFormFactory.addStructJsonForm(builder, className, it) }
         }
     }
 

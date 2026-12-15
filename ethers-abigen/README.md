@@ -44,11 +44,15 @@ directly only to run the generator programmatically. The generated code itself i
 - **Middleware extensions** (opt-in, `generateMiddlewareExtensions = true`): a `<Contract>Scope` value class and a
   `Middleware.<contract>` extension property, so functions are called as
   `provider.uniswapV2Pair.getReserves(pairAddress)` without creating a wrapper instance.
+- **JSON form** (opt-in, `kotlinxSerialization = true` on both builders): a nested kotlinx.serialization
+  `JsonSerializer` per struct, event and custom error, and for the sealed `<Contract>.Event` and `<Contract>.Error`,
+  named by the type's `@Serializable` annotation. See the
+  [ethers-abi README](../ethers-abi/README.md#json-form-of-abi-values) for the representation.
 - **Multicall3**: every generated function call is a `Multicall3.Aggregatable`, so it can be batched with
   `Multicall3.aggregate` (ethers-abi).
 - **Command-line entry point**: `AbigenCli.kt` (`io.ethers.abigen.AbigenCliKt`, JVM),
-  `<abi-directory> <output-directory> <package-name> [loader-prefix] [--eip712-dir=<dir>]`, for builds that cannot
-  apply the Gradle plugin.
+  `<abi-directory> <output-directory> <package-name> [loader-prefix] [--eip712-dir=<dir>]
+  [--kotlinx-serialization]`, for builds that cannot apply the Gradle plugin.
 
 ## 💻 Example
 

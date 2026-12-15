@@ -65,6 +65,19 @@ abstract class EthersAbigenExtension(private val project: Project) {
     val generateMiddlewareExtensions: Property<Boolean> = factory.property(Boolean::class.java).convention(false)
 
     /**
+     * Generate a JSON form for the value types of every contract and EIP-712 types file: structs, events and custom
+     * errors get a nested kotlinx.serialization `JsonSerializer`, which their `@Serializable` annotation names. It is
+     * separate from the ABI encoding, which does not change. The generated code compiles against the
+     * kotlinx.serialization runtime, which `ethers-abi` already depends on, and the kotlinx.serialization compiler plugin
+     * is added to the project's Kotlin compilations at the project's Kotlin version, so `Json.encodeToString(value)`
+     * finds the serializers. A project that applies `org.jetbrains.kotlin.plugin.serialization` itself keeps it, see
+     * [KotlinxSerializationSubplugin]. `io.ethers.abi.AbiJson` documents the JSON representation.
+     *
+     * Default value is `false`, which keeps the wrappers without a JSON form.
+     * */
+    val kotlinxSerialization: Property<Boolean> = factory.property(Boolean::class.java).convention(false)
+
+    /**
      * Add additional [JsonAbiReader] to the registry, which will be used to read ABI files.
      * */
     fun abiReader(reader: JsonAbiReader) {

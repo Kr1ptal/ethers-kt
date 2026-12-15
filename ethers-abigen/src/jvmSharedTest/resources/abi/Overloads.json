@@ -1,0 +1,28 @@
+[
+  { "type": "error", "name": "Failed", "inputs": [{ "name": "code", "type": "uint256" }] },
+  { "type": "error", "name": "Failed", "inputs": [{ "name": "reason", "type": "string" }] },
+  { "type": "error", "name": "Failed", "inputs": [{ "name": "reason", "type": "uint8" }] },
+  { "type": "error", "name": "Failed", "inputs": [{ "name": "code", "type": "uint256" }, { "name": "reason", "type": "string" }] },
+  {
+    "type": "event", "name": "Transfer", "anonymous": false,
+    "inputs": [
+      { "name": "from", "type": "address", "indexed": true },
+      { "name": "value", "type": "uint256", "indexed": false }
+    ]
+  },
+  {
+    "type": "event", "name": "Transfer", "anonymous": false,
+    "inputs": [
+      { "name": "from", "type": "address", "indexed": true },
+      { "name": "value", "type": "uint256", "indexed": true }
+    ]
+  },
+  {
+    "type": "event", "name": "Note", "anonymous": true,
+    "inputs": [{ "name": "id", "type": "uint256", "indexed": true }, { "name": "kind", "type": "uint256", "indexed": true }]
+  },
+  {
+    "type": "event", "name": "Memo", "anonymous": true,
+    "inputs": [{ "name": "id", "type": "uint256", "indexed": true }, { "name": "owner", "type": "address", "indexed": true }]
+  }
+]

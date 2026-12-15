@@ -4,14 +4,16 @@ import io.ethers.abigen.reader.JsonAbiReaderRegistry
 import java.io.File
 
 private const val EIP712_DIR_OPTION = "--eip712-dir="
+private const val KOTLINX_SERIALIZATION_OPTION = "--kotlinx-serialization"
 
 /**
  * Headless entry point for [AbiContractBuilder]: generates a contract wrapper for every JSON-ABI file in a
  * directory, plus the custom error loader tying them together. With `--eip712-dir=<dir>`, it also generates an
- * [EIP712TypesBuilder] wrapper for every EIP-712 types file in that directory.
+ * [EIP712TypesBuilder] wrapper for every EIP-712 types file in that directory. With `--kotlinx-serialization`, the
+ * generated structs, events and custom errors get a kotlinx.serialization JSON form.
  *
  * ```
- * <abi-directory> <output-directory> <package-name> [loader-prefix] [--eip712-dir=<eip712-directory>]
+ * <abi-directory> <output-directory> <package-name> [loader-prefix] [--eip712-dir=<eip712-directory>] [--kotlinx-serialization]
  * ```
  *
  * The `io.kriptal.ethers.abigen-plugin` Gradle plugin is the supported way to generate wrappers during a build.
@@ -21,9 +23,11 @@ private const val EIP712_DIR_OPTION = "--eip712-dir="
  * */
 fun main(args: Array<String>) {
     val eip712Dir = args.lastOrNull { it.startsWith(EIP712_DIR_OPTION) }?.let { File(it.removePrefix(EIP712_DIR_OPTION)) }
-    val positional = args.filterNot { it.startsWith(EIP712_DIR_OPTION) }
+    val kotlinxSerialization = KOTLINX_SERIALIZATION_OPTION in args
+    val positional = args.filterNot { it.startsWith(EIP712_DIR_OPTION) || it == KOTLINX_SERIALIZATION_OPTION }
     require(positional.size == 3 || positional.size == 4) {
-        "Usage: <abi-directory> <output-directory> <package-name> [loader-prefix] [$EIP712_DIR_OPTION<eip712-directory>]"
+        "Usage: <abi-directory> <output-directory> <package-name> [loader-prefix] " +
+            "[$EIP712_DIR_OPTION<eip712-directory>] [$KOTLINX_SERIALIZATION_OPTION]"
     }
 
     val abiDir = File(positional[0])
@@ -50,6 +54,7 @@ fun main(args: Array<String>) {
             abi,
             emptyMap(),
             generateMiddlewareExtensions = true,
+            kotlinxSerialization = kotlinxSerialization,
         ).build(errorLoaderBuilder.canonicalName)
 
         errorLoaderBuilder.addContract(canonicalName)
@@ -60,7 +65,7 @@ fun main(args: Array<String>) {
     if (eip712Dir != null) {
         for (typesFile in jsonFiles(eip712Dir)) {
             val types = EIP712TypesBuilder.fromJson(typesFile.readText(), typesFile.path)
-            EIP712TypesBuilder(typesFile.name.removeSuffix(".json"), packageName, outputDir, types).build()
+            EIP712TypesBuilder(typesFile.name.removeSuffix(".json"), packageName, outputDir, types, kotlinxSerialization).build()
         }
     }
 }

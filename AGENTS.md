@@ -76,6 +76,9 @@ exist only on JVM and Android.
 - Codec: `AbiCodec.encode` / `decode` / `encodePacked`, `AbiType.parseType`, `AbiFunction.parseSignature` (`selector`,
   `encodeCall`, `decodeCall`, `decodeResponse`), `AbiConstructor`.
 - Hand-written types: `ContractStruct` + `StructFactory`, `AbiEvent`, `ContractEvent`, `EventFactory`.
+- JSON: `AbiJson.encode` / `decode` for any `AbiType`; `StructJsonSerializer` for hand-written structs. Generated structs,
+  events and errors are `@Serializable` with the abigen plugin's `kotlinxSerialization`; an event is its `Log` JSON plus the
+  decoded arguments under `args`, an error is `errorName` + `args`; also for the sealed `<Contract>.Event` / `.Error`.
 - Events: `Log.toEventOrNull`; `EventFactory.filter(provider)` returns an `EventFilter` with `query()`, `watch()`,
   `subscribe()`.
 - Calls: `ReadFunctionCall`, `FunctionCall`, `PayableFunctionCall` (`call`, `send(signer)`, `traceCall`), deployment
@@ -144,7 +147,8 @@ exist only on JVM and Android.
 - Gradle plugin `io.kriptal.ethers.abigen-plugin` (apply it, do not depend on it). Works in KMP, JVM and Android
   projects; generated code needs ethers-abi (EVM) or ethers-solana (Solana) at runtime.
 - `ethersAbigen { }`: `directorySource(path)` (default `src/main/abi`) or `foundrySource(...)` (runs `forge build`),
-  `outputDir`, `functionRenames`, `generateMiddlewareExtensions`, `abiReader`; `eip712DirectorySource(path)` (default
+  `outputDir`, `functionRenames`, `generateMiddlewareExtensions`, `kotlinxSerialization` (JSON form of structs, events
+  and errors), `abiReader`; `eip712DirectorySource(path)` (default
   `src/main/eip712`) generates structs from EIP-712 typed-data JSON (`PolymarketOrders.json` ->
   `PolymarketOrders.Order`), for types in no contract ABI.
 - `ethersSolanaIdl { }`: Anchor IDL bindings, `directorySource` (default `src/main/idl`), `programAddress`,
@@ -160,7 +164,9 @@ exist only on JVM and Android.
   in `CustomErrorFactoryResolver`, optional `Middleware.<contract>` extensions. Calls are `Multicall3.Aggregatable`.
 - `EIP712TypesBuilder.fromJson(json, sourceName)` + `EIP712TypesBuilder(...).build()`: structs from EIP-712 typed-data
   JSON (a full document or a bare `types` object), nested in an object, through the same generator as ABI structs.
-- CLI: `io.ethers.abigen.AbigenCliKt` for builds that cannot apply the plugin (`--eip712-dir=<dir>` for EIP-712 types).
+- `kotlinxSerialization = true` on either builder adds a nested `JsonSerializer` per struct, event and custom error.
+- CLI: `io.ethers.abigen.AbigenCliKt` for builds that cannot apply the plugin (`--eip712-dir=<dir>` for EIP-712 types,
+  `--kotlinx-serialization` for the JSON form).
 - Details: [README](ethers-abigen/README.md)
 
 ### ethers-solana
