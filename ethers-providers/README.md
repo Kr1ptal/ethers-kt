@@ -99,6 +99,10 @@ an `RpcError` (code `CODE_METHOD_NOT_FOUND`) rather than throwing. WebSocket cli
 dropped connection and, unless `resubscribeOnReconnect(false)` is set on the builder, resubscribe all active
 subscriptions.
 
+A stream that can't go on is closed, after logging the error: when an event can't be decoded, the node rejects a
+resubscribe, or a polled filter expires. Consuming loops then end, so treat the end of a stream you didn't close as a
+failure and subscribe again. Events received before that can still be read.
+
 A subscription or `FilterPoller` is delivered as a `ChannelReceiver` (from the channels library), which supports `map`,
 `filter` and `mapNotNull`. In common code, consume it with the suspending `receive` / `forEachSuspend`, or convert it
 with `asFlow()`. On JVM and Android it also has `forEach`, which **blocks** the calling thread, and `forEachAsync`, which

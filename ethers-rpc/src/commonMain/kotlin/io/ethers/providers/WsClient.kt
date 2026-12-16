@@ -30,6 +30,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -52,6 +53,10 @@ import kotlinx.serialization.json.JsonElement as KJsonElement
  *
  * Reconnection happens automatically when WS connection is in dropped / fail state. All unfinished requests for which
  * the response was not received are automatically resubmitted when new connection is established.
+ *
+ * A subscription's stream never skips an event silently: if an event can't be decoded, or the server rejects the
+ * subscription when it is renewed after a reconnect, the error is logged and the stream is closed. Events received
+ * before that can still be read.
  */
 class WsClient(
     url: String,
@@ -701,7 +706,7 @@ class WsClient(
     ) {
         if (error != null) {
             request.response.complete(failure(error))
-        } else if (resultElement !is JsonPrimitive) {
+        } else if (resultElement !is JsonPrimitive || resultElement is JsonNull) {
             val invalid = RpcError(RpcError.CODE_INVALID_RESPONSE, "Invalid subscription id: $resultElement")
             request.response.complete(failure(invalid))
         } else {
@@ -735,10 +740,15 @@ class WsClient(
         resultElement: KJsonElement?,
         error: RpcError?,
     ) {
-        if (error != null) {
-            throw Exception("Error re-subscribing to stream: ${subscription.serverId}, error: $error")
+        if (error != null || resultElement !is JsonPrimitive || resultElement is JsonNull) {
+            // the server has no such subscription, so remove it before closing the stream: there is nothing to
+            // unsubscribe from, or to renew on the next reconnect
+            LOG.err { "Error re-subscribing, closing stream: ${subscription.serverId}, result: $resultElement, error: $error" }
+            requestIdToSubscription.remove(id)
+            if (serverIdToSubscription[subscription.serverId] === subscription) serverIdToSubscription.remove(subscription.serverId)
+            subscription.stream.close()
         } else {
-            val newServerId = resultElement!!.jsonPrimitive
+            val newServerId = resultElement
             if (serverIdToSubscription[subscription.serverId] === subscription) serverIdToSubscription.remove(subscription.serverId)
             subscription.serverId = newServerId
             subscription.awaitingResubscribe = false
@@ -754,14 +764,27 @@ class WsClient(
 
     private fun handleNotification(method: String, paramsObj: kotlinx.serialization.json.JsonObject) {
         val subscriptionId = paramsObj["subscription"]?.jsonPrimitive ?: return
-        val resultEl = paramsObj["result"] ?: return
         val subscription = serverIdToSubscription[subscriptionId] ?: return
         if (method != subscription.descriptor.notificationMethod || subscription.closed.value) return
-        deliverFromTree(subscription, subscriptionId, resultEl)
+        deliverFromTree(subscription, subscriptionId, paramsObj)
     }
 
-    private fun <T : Any> deliverFromTree(subscription: Subscription<T>, subscriptionId: JsonPrimitive, resultEl: KJsonElement) {
-        subscription.deliver(subscriptionId, Kotlinx.DEFAULT.decodeFromJsonElement(subscription.resultDeserializer, resultEl))
+    private fun <T : Any> deliverFromTree(
+        subscription: Subscription<T>,
+        subscriptionId: JsonPrimitive,
+        paramsObj: kotlinx.serialization.json.JsonObject,
+    ) {
+        val event = try {
+            val resultEl = paramsObj["result"] ?: throw SerializationException("Notification has no 'result'")
+            Kotlinx.DEFAULT.decodeFromJsonElement(subscription.resultDeserializer, resultEl)
+        } catch (e: Exception) {
+            // skipping the event would leave the consumer waiting on a stream with an unnoticed gap, or with no
+            // events at all. The close callback unsubscribes.
+            LOG.err(e) { "Error decoding event, closing stream: $subscriptionId, params: $paramsObj" }
+            subscription.stream.close()
+            return
+        }
+        subscription.deliver(subscriptionId, event)
     }
 
     /**

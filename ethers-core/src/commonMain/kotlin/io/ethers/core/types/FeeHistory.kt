@@ -69,8 +69,8 @@ object FeeHistorySerializer : KSerializer<FeeHistory> {
         for ((key, element) in obj.entries) {
             when (key) {
                 "oldestBlock" -> oldestBlock = element.jsonPrimitive.asAnyLong()
-                "baseFeePerGas" -> baseFeePerGas = element.jsonArray.map { it.jsonPrimitive.asHexBigInteger() }
-                "gasUsedRatio" -> gasUsedRatio = element.jsonArray.map { it.jsonPrimitive.asDouble }
+                "baseFeePerGas" -> if (element !is JsonNull) baseFeePerGas = element.jsonArray.map { it.jsonPrimitive.asHexBigInteger() }
+                "gasUsedRatio" -> if (element !is JsonNull) gasUsedRatio = element.jsonArray.map { it.jsonPrimitive.asDouble }
                 "reward" -> rewards = if (element is JsonNull) null
                 else element.jsonArray.map { inner ->
                     inner.jsonArray.map { it.jsonPrimitive.asHexBigInteger() }

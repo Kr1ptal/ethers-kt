@@ -386,4 +386,34 @@ class CallTracerTest : FunSpec({
             log.logIndex shouldBe 3
         }
     }
+
+    test("optional fields sent as null decode as if they were left out") {
+        val frame = Kotlinx.DEFAULT.decodeFromString<CallTracer.CallFrame>(
+            """
+            {
+              "type": "CALL",
+              "from": "0x0000000000000000000000000000000000000001",
+              "gas": "0x10",
+              "gasUsed": "0x8",
+              "input": "0x",
+              "to": null,
+              "output": null,
+              "error": null,
+              "revertReason": null,
+              "value": null,
+              "calls": null,
+              "logs": [{"address": "0x0000000000000000000000000000000000000002", "topics": null, "data": "0x", "position": null, "index": null}]
+            }
+            """.trimIndent(),
+        )
+
+        // a null error must not read as the text "null", which would make the call look failed
+        frame.error shouldBe null
+        frame.isError shouldBe false
+        frame.revertReason shouldBe null
+        frame.value shouldBe null
+        frame.logs shouldBe listOf(
+            CallTracer.CallLog(Address("0x0000000000000000000000000000000000000002"), emptyList(), Bytes("0x"), -1, -1),
+        )
+    }
 })

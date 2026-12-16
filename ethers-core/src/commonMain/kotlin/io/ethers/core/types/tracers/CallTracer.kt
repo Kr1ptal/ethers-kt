@@ -227,13 +227,13 @@ object CallFrameSerializer : KSerializer<CallTracer.CallFrame> {
                 "to" -> to = if (element is JsonNull) null else element.jsonPrimitive.asAddress()
                 "input" -> input = element.jsonPrimitive.asBytes()
                 "output" -> output = if (element is JsonNull) null else element.jsonPrimitive.asBytes()
-                "error" -> error = element.jsonPrimitive.content
-                "revertReason" -> revertReason = element.jsonPrimitive.content
+                "error" -> if (element !is JsonNull) error = element.jsonPrimitive.content
+                "revertReason" -> if (element !is JsonNull) revertReason = element.jsonPrimitive.content
                 "calls" -> calls = if (element is JsonNull) null
                 else element.jsonArray.map { jsonDecoder.json.decodeFromJsonElement(CallFrameSerializer, it) }
                 "logs" -> logs = if (element is JsonNull) null
                 else element.jsonArray.map { jsonDecoder.json.decodeFromJsonElement(CallLogSerializer, it) }
-                "value" -> value = element.jsonPrimitive.asHexBigInteger()
+                "value" -> if (element !is JsonNull) value = element.jsonPrimitive.asHexBigInteger()
                 else -> {
                     if (otherFields == null) otherFields = HashMap()
                     otherFields[key] = element
@@ -269,8 +269,8 @@ object CallLogSerializer : KSerializer<CallTracer.CallLog> {
                 "topics" -> topics = if (element is JsonNull) emptyList()
                 else element.jsonArray.map { it.jsonPrimitive.asHash() }
                 "data" -> data = element.jsonPrimitive.asBytes()
-                "position" -> position = element.jsonPrimitive.asHexInt()
-                "index" -> index = element.jsonPrimitive.asHexInt()
+                "position" -> if (element !is JsonNull) position = element.jsonPrimitive.asHexInt()
+                "index" -> if (element !is JsonNull) index = element.jsonPrimitive.asHexInt()
                 else -> {
                     if (otherFields == null) otherFields = HashMap()
                     otherFields[key] = element

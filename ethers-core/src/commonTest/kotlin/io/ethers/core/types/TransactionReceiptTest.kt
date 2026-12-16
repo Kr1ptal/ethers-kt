@@ -91,4 +91,25 @@ class TransactionReceiptTest : FunSpec({
         result shouldBe expectedResult
         result.isSuccessful shouldBe true
     }
+
+    test("optional fields sent as null decode as if they were left out") {
+        val required = """
+            "blockHash": "0x1d1bf1f362575491216d32c4bfe0fd7f4cb74281803d72f8b17260e365247329",
+            "blockNumber": "0x117dd3c",
+            "cumulativeGasUsed": "0x7a063",
+            "from": "0x0eeeeb7ae10c10f82f34f796b9ccf6066cce1421",
+            "gasUsed": "0x65331",
+            "logsBloom": "0x${"0".repeat(512)}",
+            "transactionHash": "0xce15f8ce74845b0d254fcbfda722ba89976ca6e09936d6761a648a6492b82e9b",
+            "transactionIndex": "0x1"
+        """.trimIndent()
+        val nulls = listOf("to", "contractAddress", "logs", "type", "effectiveGasPrice", "status", "root")
+            .joinToString { "\"$it\": null" }
+
+        val result = Kotlinx.DEFAULT.decodeFromString<TransactionReceipt>("{$required, $nulls}")
+
+        result shouldBe Kotlinx.DEFAULT.decodeFromString<TransactionReceipt>("{$required}")
+        result.effectiveGasPrice shouldBe BigInteger("-1")
+        result.isSuccessful shouldBe false
+    }
 })

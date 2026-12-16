@@ -136,4 +136,13 @@ class FeeHistoryTest : FunSpec({
 
         result shouldBe expectedResult
     }
+
+    test("FeeHistory deserialization - null lists") {
+        // geth answers a request for zero blocks with a null gasUsedRatio
+        val result = Kotlinx.DEFAULT.decodeFromString<FeeHistory>(
+            """{"oldestBlock":"0x0","baseFeePerGas":null,"gasUsedRatio":null,"reward":null,"baseFeePerBlobGas":null,"blobGasUsedRatio":null}""",
+        )
+
+        result shouldBe FeeHistory(0L, emptyList(), emptyList(), null, null, null)
+    }
 })
