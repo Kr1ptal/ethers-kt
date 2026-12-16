@@ -9,6 +9,7 @@ import io.ethers.core.asHexInt
 import io.ethers.core.asHexLong
 import io.ethers.core.types.transaction.TxType
 import io.github.artificialpb.bignum.BigInteger
+import io.github.artificialpb.bignum.bigIntegerOf
 import io.github.artificialpb.bignum.minus
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -24,6 +25,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Result of transaction execution.
+ *
+ * @property effectiveGasPrice The price paid per unit of gas, or `-1` if the node didn't send one.
  */
 @Serializable(with = TxReceiptSerializer::class)
 data class TransactionReceipt(
@@ -76,7 +79,7 @@ object TxReceiptSerializer : KSerializer<TransactionReceipt> {
         var logs = emptyList<Log>()
         lateinit var logsBloom: Bloom
         var type = -1
-        lateinit var effectiveGasPrice: BigInteger
+        var effectiveGasPrice = bigIntegerOf(-1)
         var status = -1L
         var root: Bytes? = null
         var otherFields: MutableMap<String, JsonElement>? = null
@@ -92,12 +95,12 @@ object TxReceiptSerializer : KSerializer<TransactionReceipt> {
                 "gasUsed" -> gasUsed = element.jsonPrimitive.asHexLong()
                 "cumulativeGasUsed" -> cumulativeGasUsed = element.jsonPrimitive.asHexLong()
                 "contractAddress" -> contractAddress = if (element is JsonNull) null else element.jsonPrimitive.asAddress()
-                "logs" -> logs = element.jsonArray.map { jsonDecoder.json.decodeFromJsonElement(Log.serializer(), it) }
+                "logs" -> if (element !is JsonNull) logs = element.jsonArray.map { jsonDecoder.json.decodeFromJsonElement(Log.serializer(), it) }
                 "logsBloom" -> logsBloom = element.jsonPrimitive.asBloom()
-                "type" -> type = element.jsonPrimitive.asHexInt()
-                "effectiveGasPrice" -> effectiveGasPrice = element.jsonPrimitive.asHexBigInteger()
-                "status" -> status = element.jsonPrimitive.asHexLong()
-                "root" -> root = element.jsonPrimitive.asBytes()
+                "type" -> if (element !is JsonNull) type = element.jsonPrimitive.asHexInt()
+                "effectiveGasPrice" -> if (element !is JsonNull) effectiveGasPrice = element.jsonPrimitive.asHexBigInteger()
+                "status" -> if (element !is JsonNull) status = element.jsonPrimitive.asHexLong()
+                "root" -> if (element !is JsonNull) root = element.jsonPrimitive.asBytes()
                 else -> {
                     if (otherFields == null) otherFields = HashMap()
                     otherFields[key] = element

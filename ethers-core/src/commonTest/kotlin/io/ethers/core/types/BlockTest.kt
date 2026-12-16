@@ -294,6 +294,58 @@ class BlockTest : FunSpec({
         result shouldBe expectedResult
     }
 
+    context("null fork-specific fields") {
+        // a "newHeads" header of a chain without blobs: geth sends the fields of inactive forks as null
+        val header = """
+            {
+              "parentHash": "0x91e83f42e9fa6ca0c83c059c7bfa3eec339cdcf48ed14f2327d2af5006073067",
+              "sha3Uncles": "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
+              "miner": "0x3b64216ad1a58f61538b4fa1b27327675ab7ed67",
+              "stateRoot": "0xd9988eb2accb57bbcad4b65f05e7a56defce642d37668681726e2adad96eb558",
+              "transactionsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+              "receiptsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+              "logsBloom": "0x${"0".repeat(512)}",
+              "difficulty": "0x1",
+              "number": "0x117c277",
+              "gasLimit": "0x4000000000000",
+              "gasUsed": "0xb085d9",
+              "timestamp": "0x6527e5fb",
+              "extraData": "0x",
+              "mixHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+              "nonce": "0x0000000000000002",
+              "baseFeePerGas": null,
+              "withdrawalsRoot": null,
+              "blobGasUsed": null,
+              "excessBlobGas": null,
+              "parentBeaconBlockRoot": null,
+              "requestsHash": null,
+              "size": null,
+              "totalDifficulty": null,
+              "hash": "0xf58bc0d9ad6de2ca7169880cf7d6ffe970c85e48880c00745f21f7a0a5330560"
+            }
+        """.trimIndent()
+
+        fun assertHeader(block: Block<*>) {
+            block.number shouldBe 18334327L
+            block.hash shouldBe Hash("0xf58bc0d9ad6de2ca7169880cf7d6ffe970c85e48880c00745f21f7a0a5330560")
+            block.baseFeePerGas shouldBe null
+            block.withdrawalsRoot shouldBe null
+            block.blobGasUsed shouldBe -1L
+            block.excessBlobGas shouldBe -1L
+            block.parentBeaconBlockRoot shouldBe null
+            block.size shouldBe -1L
+            block.totalDifficulty shouldBe bigIntegerOf(0)
+        }
+
+        test("BlockWithHashes") {
+            assertHeader(Kotlinx.DEFAULT.decodeFromString<BlockWithHashes>(header))
+        }
+
+        test("BlockWithTransactions") {
+            assertHeader(Kotlinx.DEFAULT.decodeFromString<BlockWithTransactions>(header))
+        }
+    }
+
     context("isPending") {
         // a block as a node returns it, with the fields that are null in a pending block given as JSON
         fun block(pendingFields: String): String = """

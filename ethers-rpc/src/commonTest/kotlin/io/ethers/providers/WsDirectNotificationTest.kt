@@ -6,6 +6,7 @@ import io.ethers.providers.types.rpcParams
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.ktor.client.plugins.websocket.WebSockets
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
@@ -92,11 +93,11 @@ private val NOTIFICATION_CASES = listOf(
 )
 
 /**
- * The events [body] delivered to the subscription [subscriptionId] the way WsClient handled every message before it
- * decoded notifications directly: parse the message into a tree, route it on `id`, `method`, `error` and `params`,
- * and decode `params.result` from the tree. A message that throws on the way delivers nothing.
+ * The events [body] delivers to the subscription [subscriptionId] on the tree route: parse the message into a tree,
+ * route it on `id`, `method`, `error` and `params`, and decode `params.result` from the tree. A message that can't be
+ * routed to the subscription delivers nothing, and null means its event can't be decoded, which closes the stream.
  */
-private fun treeEvents(body: String, subscriptionId: JsonPrimitive, decode: (JsonElement) -> Any): List<Any> = try {
+private fun treeEvents(body: String, subscriptionId: JsonPrimitive, decode: (JsonElement) -> Any): List<Any>? = try {
     val obj = Kotlinx.DEFAULT.parseToJsonElement(body) as? JsonObject ?: return emptyList()
     obj["id"]?.jsonPrimitive?.longOrNull
     val method = obj["method"]?.jsonPrimitive?.content
@@ -107,9 +108,12 @@ private fun treeEvents(body: String, subscriptionId: JsonPrimitive, decode: (Jso
 
     val paramsObj = params.jsonObject
     val id = paramsObj["subscription"]?.jsonPrimitive ?: return emptyList()
-    val result = paramsObj["result"] ?: return emptyList()
     if (id != subscriptionId || method != "eth_subscription") return emptyList()
-    listOf(decode(result))
+    try {
+        paramsObj["result"]?.let { listOf(decode(it)) }
+    } catch (_: Exception) {
+        null
+    }
 } catch (_: Exception) {
     emptyList()
 }
@@ -134,6 +138,8 @@ private suspend fun <T : Any> ChannelReceiver<T>.next(): T = withTimeout(10.seco
     event
 }
 
+private suspend fun ChannelReceiver<*>.awaitClosed() = withTimeout(10.seconds) { while (!isClosed) delay(5) }
+
 class WsDirectNotificationTest : FunSpec({
     test("decoding a notification straight into its event matches decoding it through a JSON tree") {
         for (subscriptionId in listOf("\"0x9cef478923ff08bf\"", "23784")) {
@@ -155,15 +161,13 @@ class WsDirectNotificationTest : FunSpec({
             stream.next() shouldBe "a"
             recorder.decoders shouldBe listOf("StreamingJsonDecoder")
 
-            // a result that does not decode is tried through the tree, then dropped
+            // a result that does not decode is tried through the tree, then closes the stream
             recorder.decoders.clear()
             server.sendJson("""{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"0xs","result":{"bad":true}}}""")
-            server.sendJson("""{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"0xs","result":"b"}}""")
-            stream.next() shouldBe "b"
-            recorder.decoders.size shouldBe 3
+            stream.awaitClosed()
+            recorder.decoders.size shouldBe 2
             recorder.decoders[0] shouldBe "StreamingJsonDecoder"
             (recorder.decoders[1] == "StreamingJsonDecoder") shouldBe false
-            recorder.decoders[2] shouldBe "StreamingJsonDecoder"
         } finally {
             client.close()
             server.stop()
@@ -184,7 +188,7 @@ class WsDirectNotificationTest : FunSpec({
 
             server.sendJson("""{"jsonrpc":"2.0","method":"eth_subscription","params":{"result":"done","subscription":7}}""")
             stream.next() shouldBe "done"
-            withTimeout(10.seconds) { while (!stream.isClosed) delay(5) }
+            stream.awaitClosed()
             // the server already ended it, so closing does not unsubscribe
             server.takeReceivedText(300) shouldBe null
         } finally {
@@ -197,21 +201,30 @@ class WsDirectNotificationTest : FunSpec({
 
 /**
  * Send each notification for one subscription, each followed by a [NotificationCase.sentinel] event, and check that
- * the events delivered before each sentinel are those the tree route delivered.
+ * the events delivered before each sentinel are those the tree route delivers. A notification that closes the stream is
+ * sent to a subscription of its own.
  */
 private suspend fun <T : Any> checkCase(case: NotificationCase<T>, subscriptionId: String) {
     val server = mockServerWebsocket()
     val client = WsClient(server.url, KtorHttpClient { install(WebSockets) })
     try {
-        server.enqueueJson("""{"jsonrpc":"2.0","id":1,"result":$subscriptionId}""")
-        val stream = client.subscribe(rpcParams("newHeads"), case.serializer).unwrap()
+        // each subscribe is followed by an unsubscribe, whose response is queued along with it: the server takes the
+        // next response after recording a request, so one queued only then could go to either request
+        val subscribe = suspend {
+            server.enqueueJson("""{"jsonrpc":"2.0","id":$REQUEST_ID,"result":$subscriptionId}""")
+            server.enqueueJson("""{"jsonrpc":"2.0","id":$REQUEST_ID,"result":true}""")
+            client.subscribe(rpcParams("newHeads"), case.serializer).unwrap().also { server.takeReceivedText() }
+        }
+        val stream = subscribe()
         val id = Kotlinx.DEFAULT.parseToJsonElement(subscriptionId).jsonPrimitive
         val sentinel = Kotlinx.DEFAULT.decodeFromString(case.serializer, case.sentinel)
         val decodeTree = { element: JsonElement -> Kotlinx.DEFAULT.decodeFromJsonElement(case.serializer, element) as Any }
 
         // every message goes out before any is checked, rather than one round trip each: they arrive in order, so the
         // sentinels still split the events between them
-        val bodies = NOTIFICATIONS.map { it.replace("RESULT", case.result).replace("SUB", subscriptionId).replace("\"\"", "\"") }
+        val (closing, bodies) = NOTIFICATIONS
+            .map { it.replace("RESULT", case.result).replace("SUB", subscriptionId).replace("\"\"", "\"") }
+            .partition { treeEvents(it, id, decodeTree) == null }
         for (body in bodies) {
             server.sendJson(body)
             server.sendJson("""{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":$subscriptionId,"result":${case.sentinel}}}""")
@@ -225,6 +238,19 @@ private suspend fun <T : Any> checkCase(case: NotificationCase<T>, subscriptionI
                 events += event
             }
             withClue("${case.name}, subscription $subscriptionId: $body") { events shouldBe treeEvents(body, id, decodeTree) }
+        }
+        stream.close()
+
+        closing.isEmpty() shouldBe false
+        for (body in closing) {
+            withClue("${case.name}, subscription $subscriptionId: $body") {
+                server.takeReceivedText(5_000)!! shouldContain "eth_unsubscribe"
+                val closed = subscribe()
+
+                server.sendJson(body)
+                closed.awaitClosed()
+                closed.isEmpty shouldBe true
+            }
         }
     } finally {
         client.close()

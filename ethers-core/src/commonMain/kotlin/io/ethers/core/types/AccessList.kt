@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -76,7 +77,7 @@ object CreateAccessListSerializer : KSerializer<CreateAccessList> {
             jsonDecoder.json.decodeFromJsonElement(AccessList.Item.serializer(), element)
         } ?: emptyList()
         val gasUsed = obj["gasUsed"]!!.jsonPrimitive.asHexLong()
-        val error: String? = obj["error"]?.jsonPrimitive?.content?.takeIf { it.isNotEmpty() }
+        val error: String? = obj["error"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
 
         return CreateAccessList(accessList, gasUsed, error)
     }

@@ -16,6 +16,7 @@ import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -169,10 +170,10 @@ data class PrestateTracer(val diffMode: Boolean) : Tracer<PrestateTracer.Result>
 
             for ((key, element) in obj.entries) {
                 when (key) {
-                    "nonce" -> nonce = element.jsonPrimitive.long
-                    "balance" -> balance = element.jsonPrimitive.asHexBigInteger()
-                    "code" -> code = element.jsonPrimitive.asBytes()
-                    "storage" -> storage = element.jsonObject.entries.associate { (k, v) ->
+                    "nonce" -> if (element !is JsonNull) nonce = element.jsonPrimitive.long
+                    "balance" -> if (element !is JsonNull) balance = element.jsonPrimitive.asHexBigInteger()
+                    "code" -> if (element !is JsonNull) code = element.jsonPrimitive.asBytes()
+                    "storage" -> if (element !is JsonNull) storage = element.jsonObject.entries.associate { (k, v) ->
                         Hash(k) to v.jsonPrimitive.asHash()
                     }
                 }

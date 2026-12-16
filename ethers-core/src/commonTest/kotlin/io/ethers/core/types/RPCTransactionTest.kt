@@ -146,4 +146,26 @@ class RPCTransactionTest : FunSpec({
             tx.isPending shouldBe true
         }
     }
+
+    test("optional fields sent as null decode as if they were left out") {
+        val required = """
+            "from": "0x1264f83b093abbf840ea80a361988d19c7f5a686",
+            "gas": "0x6ddd0",
+            "gasPrice": "0x1cd5d2c16",
+            "hash": "0xc74b35721eec9b338589ea735f8d322b3e27f3259d9e924ef354a4336fb715a8",
+            "nonce": "0x3e2e",
+            "value": "0x0"
+        """.trimIndent()
+        val optional = listOf(
+            "blockHash", "blockNumber", "transactionIndex", "to", "maxFeePerGas", "maxPriorityFeePerGas", "input", "type",
+            "accessList", "authorizationList", "chainId", "v", "r", "s", "yParity", "blobVersionedHashes", "maxFeePerBlobGas",
+        )
+        val nulls = optional.joinToString { "\"$it\": null" }
+
+        val result = Kotlinx.DEFAULT.decodeFromString<RPCTransaction>("{$required, $nulls}")
+
+        result shouldBe Kotlinx.DEFAULT.decodeFromString<RPCTransaction>("{$required}")
+        result.gasFeeCap shouldBe result.gasPrice
+        result.blobFeeCap shouldBe null
+    }
 })

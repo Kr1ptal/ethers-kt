@@ -581,6 +581,60 @@ class WsClientTest : FunSpec({
             sent["params"]!!.jsonArray[1].jsonPrimitive.content shouldContain "filter-"
         }
 
+        test("an event that can't be decoded closes only its own stream, and unsubscribes") {
+            mockServer.enqueueJson("""{"jsonrpc":"2.0","id":$REQUEST_ID,"result":"0xbad"}""")
+            val broken = wsClient.subscribe(rpcParams("newHeads"), Long.serializer()).unwrap()
+            mockServer.enqueueJson("""{"jsonrpc":"2.0","id":$REQUEST_ID,"result":"0xgood"}""")
+            val healthy = wsClient.subscribe(rpcParams("newHeads"), Long.serializer()).unwrap()
+            repeat(2) { mockServer.takeReceivedText() shouldNotBe null }
+
+            fun event(id: String, result: String) = """{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"$id","result":$result}}"""
+
+            mockServer.sendJson(event("0xbad", "1"))
+            mockServer.sendJson(event("0xbad", "{}"))
+            mockServer.sendJson(event("0xbad", "2"))
+            mockServer.sendJson(event("0xgood", "3"))
+
+            eventually(DELIVERY_WINDOW) {
+                broken.isClosed shouldBe true
+                healthy.isEmpty shouldBe false
+            }
+            // the event before the failure is still readable, and then the stream ends instead of suspending
+            withTimeout(DELIVERY_WINDOW) {
+                broken.receive() shouldBe 1L
+                broken.receive() shouldBe null
+            }
+            healthy.receive() shouldBe 3L
+            healthy.isClosed shouldBe false
+
+            val unsubscribe = mockServer.takeReceivedText(DELIVERY_WINDOW.inWholeMilliseconds)!!
+            unsubscribe shouldContain "eth_unsubscribe"
+            unsubscribe shouldContain "0xbad"
+        }
+
+        for (response in listOf(""""error":{"code":-32000,"message":"rejected"}""", """"result":null""", """"result":{}""")) {
+            test("a resubscribe answered with $response closes the stream") {
+                mockServer.enqueueJson("""{"jsonrpc":"2.0","id":$REQUEST_ID,"result":"0xfirst"}""")
+                val stream = wsClient.subscribe(rpcParams("newHeads"), JsonObject.serializer()).unwrap()
+                mockServer.takeReceivedText() shouldNotBe null
+
+                mockServer.enqueueJson("""{"jsonrpc":"2.0","id":$REQUEST_ID,$response}""")
+                mockServer.closeConnection()
+
+                eventually(RECONNECT_WINDOW) { stream.isClosed shouldBe true }
+                mockServer.takeReceivedText()!! shouldContain "eth_subscribe"
+                // the server has no subscription to end
+                mockServer.takeReceivedText(300) shouldBe null
+            }
+        }
+
+        test("a subscribe response with a null subscription id fails the call") {
+            mockServer.enqueueJson("""{"jsonrpc":"2.0","id":$REQUEST_ID,"result":null}""")
+
+            val result = withTimeout(DELIVERY_WINDOW) { wsClient.subscribe(rpcParams("newHeads"), JsonObject.serializer()) }
+            result.unwrapError().code shouldBe RpcError.CODE_INVALID_RESPONSE
+        }
+
         test("successful unsubscribe") {
             val subscriptionId = "0xdef456"
 

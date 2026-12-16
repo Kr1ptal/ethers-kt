@@ -81,4 +81,10 @@ class AccessListTest : FunSpec({
 
         result shouldBe expectedResult
     }
+
+    test("CreateAccessList deserialization with a null error") {
+        val result = Kotlinx.DEFAULT.decodeFromString<CreateAccessList>("""{"accessList":[],"gasUsed":"0x1","error":null}""")
+
+        result shouldBe CreateAccessList(emptyList(), 1L, null)
+    }
 })

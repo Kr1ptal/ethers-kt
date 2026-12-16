@@ -110,26 +110,26 @@ object RPCTransactionSerializer : KSerializer<RPCTransaction> {
                 "nonce" -> nonce = element.jsonPrimitive.asHexLong()
                 "gas" -> gas = element.jsonPrimitive.asHexLong()
                 "gasPrice" -> gasPrice = element.jsonPrimitive.asHexBigInteger()
-                "maxFeePerGas" -> gasFeeCap = element.jsonPrimitive.asHexBigInteger()
-                "maxPriorityFeePerGas" -> gasTipCap = element.jsonPrimitive.asHexBigInteger()
-                "input" -> {
+                "maxFeePerGas" -> if (element !is JsonNull) gasFeeCap = element.jsonPrimitive.asHexBigInteger()
+                "maxPriorityFeePerGas" -> if (element !is JsonNull) gasTipCap = element.jsonPrimitive.asHexBigInteger()
+                "input" -> if (element !is JsonNull) {
                     val bytes = element.jsonPrimitive.asHexByteArray()
                     data = if (bytes.isEmpty()) null else Bytes(bytes)
                 }
-                "type" -> type = element.jsonPrimitive.asHexLong()
-                "accessList" -> accessList = element.jsonArray.map {
+                "type" -> if (element !is JsonNull) type = element.jsonPrimitive.asHexLong()
+                "accessList" -> if (element !is JsonNull) accessList = element.jsonArray.map {
                     jsonDecoder.json.decodeFromJsonElement(AccessList.Item.serializer(), it)
                 }
-                "authorizationList" -> authorizationList = element.jsonArray.map {
+                "authorizationList" -> if (element !is JsonNull) authorizationList = element.jsonArray.map {
                     jsonDecoder.json.decodeFromJsonElement(Authorization.serializer(), it)
                 }
                 "chainId" -> if (element !is JsonNull) chainId = element.jsonPrimitive.asHexLong()
-                "v" -> v = element.jsonPrimitive.asHexLong()
-                "r" -> r = element.jsonPrimitive.asHexBigInteger()
-                "s" -> s = element.jsonPrimitive.asHexBigInteger()
-                "yParity" -> yParity = element.jsonPrimitive.asHexLong()
-                "blobVersionedHashes" -> blobVersionedHashes = element.jsonArray.map { it.jsonPrimitive.asHash() }
-                "maxFeePerBlobGas" -> blobFeeCap = element.jsonPrimitive.asHexBigInteger()
+                "v" -> if (element !is JsonNull) v = element.jsonPrimitive.asHexLong()
+                "r" -> if (element !is JsonNull) r = element.jsonPrimitive.asHexBigInteger()
+                "s" -> if (element !is JsonNull) s = element.jsonPrimitive.asHexBigInteger()
+                "yParity" -> if (element !is JsonNull) yParity = element.jsonPrimitive.asHexLong()
+                "blobVersionedHashes" -> if (element !is JsonNull) blobVersionedHashes = element.jsonArray.map { it.jsonPrimitive.asHash() }
+                "maxFeePerBlobGas" -> if (element !is JsonNull) blobFeeCap = element.jsonPrimitive.asHexBigInteger()
                 else -> {
                     if (otherFields == null) otherFields = HashMap()
                     otherFields[key] = element

@@ -208,4 +208,14 @@ class PrestateTracerTest : FunSpec({
             },
         )
     }
+
+    test("account fields sent as null decode as if they were left out") {
+        val address = "0x0000000000000000000000000000000000000001"
+        val result = Kotlinx.DEFAULT.decodeFromString(
+            PrestateTracer.ResultSerializer,
+            """{"$address": {"nonce": null, "balance": null, "code": null, "storage": null}}""",
+        )
+
+        result.prestate shouldBe mapOf(Address(address) to PrestateTracer.Account())
+    }
 })

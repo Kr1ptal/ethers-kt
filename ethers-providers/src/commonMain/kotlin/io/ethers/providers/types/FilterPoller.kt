@@ -20,7 +20,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.encoding.Decoder
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -29,6 +32,9 @@ private val DEFAULT_POLLER_INTERVAL = 7.seconds
 /**
  * A poller that periodically fetches new filter values via `eth_getFilterChanges` RPC call. Polling interval
  * can be adjusted via [withInterval] method.
+ *
+ * A failed poll is retried at the next interval. The poller closes if the filter no longer exists, or if the changes
+ * can't be decoded: the node returns each change only once, so they would otherwise be lost unnoticed.
  * */
 class FilterPoller<T : Any> private constructor(
     private val poller: Poller<*>,
@@ -104,10 +110,12 @@ class FilterPoller<T : Any> private constructor(
             LOG.dbg { "Initializing poller for filter ID: $id" }
 
             CoroutineScope(asyncDispatcher).launch(CoroutineName("FilterPoller-$id")) {
-                val getChangesCall = RpcCall(provider.client, "eth_getFilterChanges", rpcParams(id), deserializer)
+                val changesDeserializer = FailureTrackingDeserializer(deserializer)
+                val getChangesCall = RpcCall(provider.client, "eth_getFilterChanges", rpcParams(id), changesDeserializer)
 
                 var filterExists = true
                 while (!channel.isClosed) {
+                    changesDeserializer.failed = false
                     val response = getChangesCall.send()
                     if (response.isFailure()) {
                         LOG.err { "Error polling filter '$id': ${response.error}" }
@@ -124,6 +132,12 @@ class FilterPoller<T : Any> private constructor(
                             // need to unsubscribe via stream so its loop gets terminated
                             channel.close()
                             filterExists = false
+                            break
+                        }
+
+                        if (changesDeserializer.failed) {
+                            LOG.err { "Changes of filter '$id' can't be decoded, stopping polling coroutine and unsubscribing" }
+                            channel.close()
                             break
                         }
                     } else {
@@ -151,6 +165,28 @@ class FilterPoller<T : Any> private constructor(
                         LOG.inf { "Uninstalled filter '$id'" }
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Records whether [delegate] failed to decode a value, which the error of a failed call does not tell apart from
+     * a failure to reach the node. A null is not recorded, since it can accompany an error sent by the node.
+     */
+    private class FailureTrackingDeserializer<T>(private val delegate: DeserializationStrategy<T>) : DeserializationStrategy<T> {
+        override val descriptor get() = delegate.descriptor
+
+        @Volatile
+        var failed = false
+
+        @OptIn(ExperimentalSerializationApi::class)
+        override fun deserialize(decoder: Decoder): T {
+            val isNull = !decoder.decodeNotNullMark()
+            try {
+                return delegate.deserialize(decoder)
+            } catch (e: Exception) {
+                if (!isNull) failed = true
+                throw e
             }
         }
     }

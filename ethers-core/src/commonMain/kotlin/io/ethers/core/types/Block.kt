@@ -202,7 +202,7 @@ private fun deserializeBlockCommon(obj: JsonObject, jsonDecoder: JsonDecoder): B
     for ((key, element) in obj.entries) {
         when (key) {
             "baseFeePerGas" -> baseFeePerGas = if (element is JsonNull) null else element.jsonPrimitive.asHexBigInteger()
-            "difficulty" -> difficulty = element.jsonPrimitive.asHexBigInteger()
+            "difficulty" -> if (element !is JsonNull) difficulty = element.jsonPrimitive.asHexBigInteger()
             "extraData" -> extraData = element.jsonPrimitive.asBytes()
             "gasLimit" -> gasLimit = element.jsonPrimitive.asHexLong()
             "gasUsed" -> gasUsed = element.jsonPrimitive.asHexLong()
@@ -216,18 +216,19 @@ private fun deserializeBlockCommon(obj: JsonObject, jsonDecoder: JsonDecoder): B
             "parentHash" -> parentHash = element.jsonPrimitive.asHash()
             "receiptsRoot" -> receiptsRoot = element.jsonPrimitive.asHash()
             "sha3Uncles" -> sha3Uncles = element.jsonPrimitive.asHash()
-            "size" -> size = element.jsonPrimitive.asHexLong()
+            "size" -> if (element !is JsonNull) size = element.jsonPrimitive.asHexLong()
             "stateRoot" -> stateRoot = element.jsonPrimitive.asHash()
             "timestamp" -> timestamp = element.jsonPrimitive.asHexLong()
-            "totalDifficulty" -> totalDifficulty = element.jsonPrimitive.asHexBigInteger()
+            "totalDifficulty" -> if (element !is JsonNull) totalDifficulty = element.jsonPrimitive.asHexBigInteger()
             "transactionsRoot" -> transactionsRoot = element.jsonPrimitive.asHash()
             "uncles" -> uncles = if (element is JsonNull) emptyList()
             else element.jsonArray.map { it.jsonPrimitive.asHash() }
             "withdrawals" -> withdrawals = if (element is JsonNull) null
             else element.jsonArray.map { jsonDecoder.json.decodeFromJsonElement(Withdrawal.serializer(), it) }
             "withdrawalsRoot" -> withdrawalsRoot = if (element is JsonNull) null else element.jsonPrimitive.asHash()
-            "blobGasUsed" -> blobGasUsed = element.jsonPrimitive.asHexLong()
-            "excessBlobGas" -> excessBlobGas = element.jsonPrimitive.asHexLong()
+            // chains without blobs, e.g. Arbitrum and Polygon, send these as null in "newHeads" headers
+            "blobGasUsed" -> if (element !is JsonNull) blobGasUsed = element.jsonPrimitive.asHexLong()
+            "excessBlobGas" -> if (element !is JsonNull) excessBlobGas = element.jsonPrimitive.asHexLong()
             "parentBeaconBlockRoot" -> parentBeaconBlockRoot = if (element is JsonNull) null else element.jsonPrimitive.asHash()
             "transactions" -> { /* handled by the specific serializer */ }
             else -> {

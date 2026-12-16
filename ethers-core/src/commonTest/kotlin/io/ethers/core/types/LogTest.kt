@@ -45,4 +45,27 @@ class LogTest : FunSpec({
 
         result shouldBe expectedResult
     }
+
+    test("a null blockTimestamp decodes as if it was left out") {
+        fun log(timestamp: String) = """
+            {
+              "address": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+              "topics": [],
+              "data": "0x",
+              "blockNumber": "0x117c277",
+              $timestamp
+              "transactionHash": "0xc74b35721eec9b338589ea735f8d322b3e27f3259d9e924ef354a4336fb715a8",
+              "transactionIndex": "0xa0",
+              "blockHash": "0xf58bc0d9ad6de2ca7169880cf7d6ffe970c85e48880c00745f21f7a0a5330560",
+              "logIndex": "0x10"
+            }
+        """.trimIndent()
+        val expected = Kotlinx.DEFAULT.decodeFromString<Log>(log(""))
+        expected.blockTimestamp shouldBe -1L
+
+        // straight from the text, as HTTP decodes it, and from a tree, as batches do
+        val withNull = log(""""blockTimestamp": null,""")
+        Kotlinx.DEFAULT.decodeFromString<Log>(withNull) shouldBe expected
+        Kotlinx.DEFAULT.decodeFromJsonElement(Log.serializer(), Kotlinx.DEFAULT.parseToJsonElement(withNull)) shouldBe expected
+    }
 })

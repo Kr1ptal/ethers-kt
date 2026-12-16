@@ -16,7 +16,8 @@ without the EVM types.
   Apple). Subscriptions are not supported and fail with an `RpcError`.
 - **WebSocket transport**: `WsClient` supports single, batch and subscription requests. It reconnects automatically
   on a dropped connection, resubmits requests that were not answered, and resubscribes active subscriptions (or closes
-  them when `resubscribeOnReconnect` is false). Connect and read timeouts are configurable.
+  them when `resubscribeOnReconnect` is false). A stream is closed, never silently skipped ahead, if an event can't be
+  decoded or the server rejects a resubscribe. Connect and read timeouts are configurable.
 - **Client configuration**: `RpcClientConfig` sets the ktor `client`, `requestHeaders` (e.g. auth),
   `resubscribeOnReconnect`, `connectTimeoutMs`, `readTimeoutMs` and `subscriptionDescriptor`. Both clients take it in
   their constructor.
