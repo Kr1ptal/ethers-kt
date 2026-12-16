@@ -25,6 +25,8 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -39,6 +41,8 @@ class SolanaSimulationTest : FunSpec({
     lateinit var ktor: KtorHttpClient
     val responses = mutableMapOf<String, String>()
     val requests = mutableListOf<JsonObject>()
+    // the engine handles parallel requests, such as those of fillTransaction, on several threads
+    val requestsLock = Mutex()
 
     beforeEach {
         requests.clear()
@@ -46,7 +50,7 @@ class SolanaSimulationTest : FunSpec({
         ktor = KtorHttpClient(
             MockEngine { request ->
                 val body = Kotlinx.DEFAULT.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
-                requests.add(body)
+                requestsLock.withLock { requests.add(body) }
                 val method = body.getValue("method").jsonPrimitive.content
                 val result = responses[method] ?: "null"
                 respond(
