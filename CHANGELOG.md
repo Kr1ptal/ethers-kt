@@ -22,6 +22,20 @@ Sections:
 ### Security = Security patches.
 -->
 
+## [2.5.0] - 2026-12-18
+
+### Bug Fixes
+
+- [**breaking**] Close streams on undecodable events, and accept null optional fields (#627)
+
+### Features
+
+- Opt-in kotlinx.serialization JSON form for structs, events and errors (#626)
+
+### Miscellaneous Tasks
+
+- Make release deploys safe to re-run, and retry the Gradle Plugin Portal (#619)
+
 ## [2.4.0] - 2026-12-06
 
 ### Bug Fixes
