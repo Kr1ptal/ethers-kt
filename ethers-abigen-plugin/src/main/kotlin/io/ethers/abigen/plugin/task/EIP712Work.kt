@@ -21,7 +21,13 @@ abstract class EIP712Work : WorkAction<EIP712Work.Parameters> {
         logger.info("Generating Kotlin EIP-712 structs for ${source.wrapperName} from $source")
         try {
             val types = EIP712TypesBuilder.fromJson(source.typesUrl.readText(), source.toString())
-            EIP712TypesBuilder(source.wrapperName, source.destinationPackage, parameters.destination.get(), types).build()
+            EIP712TypesBuilder(
+                source.wrapperName,
+                source.destinationPackage,
+                parameters.destination.get(),
+                types,
+                parameters.kotlinxSerialization.get(),
+            ).build()
         } catch (e: IllegalArgumentException) {
             throw GradleException("Failed to generate EIP-712 structs: ${e.message}", e)
         }
@@ -31,5 +37,6 @@ abstract class EIP712Work : WorkAction<EIP712Work.Parameters> {
     interface Parameters : WorkParameters {
         val types: Property<EIP712Source>
         val destination: Property<File>
+        val kotlinxSerialization: Property<Boolean>
     }
 }

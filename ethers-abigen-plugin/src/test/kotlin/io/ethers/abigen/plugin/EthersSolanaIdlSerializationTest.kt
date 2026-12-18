@@ -16,7 +16,7 @@ private const val SERIALIZATION_PLUGIN = "org.jetbrains.kotlin.plugin.serializat
 private const val COMPILER_PLUGIN_ARTIFACT = "kotlin-serialization-compiler-plugin-embeddable"
 
 /** The JVM artifacts of ethers-solana and its dependencies, see this module's build script. */
-private val consumerClasspath: List<String> = System.getProperty("ethers.solanaConsumerClasspath").split(File.pathSeparator)
+private val consumerClasspath: List<String> = System.getProperty("ethers.consumerClasspath").split(File.pathSeparator)
 
 /**
  * A JVM application applying the plugin, with the showcase IDL, whose `main` round-trips generated types through

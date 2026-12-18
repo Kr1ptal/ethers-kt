@@ -21,10 +21,14 @@ import io.ethers.abi.AbiType
 import io.ethers.abi.AnonymousEventFilter
 import io.ethers.abi.AnonymousEventFilterBase
 import io.ethers.abi.ContractEvent
+import io.ethers.abi.ErrorJsonSerializer
 import io.ethers.abi.EventDecodingError
 import io.ethers.abi.EventFactory
 import io.ethers.abi.EventFilter
 import io.ethers.abi.EventFilterBase
+import io.ethers.abi.EventJsonSerializer
+import io.ethers.abi.SealedErrorJsonSerializer
+import io.ethers.abi.SealedEventJsonSerializer
 import io.ethers.abi.call.ConstructorCall
 import io.ethers.abi.call.FunctionCall
 import io.ethers.abi.call.PayableConstructorCall
@@ -47,6 +51,13 @@ import kotlin.reflect.full.functions
 import kotlin.reflect.full.memberProperties
 
 /**
+ * Generates a contract wrapper class from a JSON-ABI.
+ *
+ * With `kotlinxSerialization`, each struct, event and custom error also gets a JSON form: a nested `JsonSerializer`
+ * object, which the type's `@Serializable` annotation names. The generated code needs only the kotlinx.serialization
+ * runtime; the compiler plugin lets `Json.encodeToString(value)` find the serializer without naming it.
+ * `io.ethers.abi.AbiJson` documents the representation.
+ *
  * IMPORTANT: When modifying the outputs of this builder or [ErrorLoaderBuilder] (e.g. adding a new method or changing
  * method signatures), make sure to also bump [OUTPUT_VERSION]. This will force Gradle to invalidate the abigen task
  * output and re-run it, so the generated code is up-to-date and compatible with the latest version.
@@ -58,8 +69,13 @@ class AbiContractBuilder(
     private val artifact: JsonAbi,
     private val functionRenames: Map<String, String>,
     private val generateMiddlewareExtensions: Boolean = false,
+    private val kotlinxSerialization: Boolean = false,
 ) {
-    private val structRegistry = AbiStructRegistry(packageName, contractName)
+    private val structRegistry = AbiStructRegistry(
+        packageName,
+        contractName,
+        if (kotlinxSerialization) setOf(JSON_SERIALIZER) else emptySet(),
+    )
     private val uniqueFunctionNames = HashSet<UniqueFunction>()
     private val constants = HashMap<String, PropertySpec>()
     private val resultClasses = HashMap<String, TypeSpec>()
@@ -117,24 +133,12 @@ class AbiContractBuilder(
         var errorSuperclass: ClassName? = null
         if (artifact.errors.isNotEmpty()) {
             errorSuperclass = contractName.nestedClass("Error")
-            contractBuilder.addType(
-                TypeSpec.classBuilder(errorSuperclass)
-                    .addModifiers(KModifier.SEALED)
-                    .superclass(CustomContractError::class)
-                    .build(),
-            )
         }
 
         val eventFactories = ArrayList<String>()
         var eventSuperclass: ClassName? = null
         if (artifact.events.isNotEmpty()) {
             eventSuperclass = contractName.nestedClass("Event")
-            contractBuilder.addType(
-                TypeSpec.classBuilder(eventSuperclass)
-                    .addModifiers(KModifier.SEALED)
-                    .addSuperinterface(ContractEvent::class)
-                    .build(),
-            )
         }
 
         val haveValidBytecode = !artifact.bytecode.isNullOrBlank() && artifact.bytecode != "0x"
@@ -170,6 +174,42 @@ class AbiContractBuilder(
             eventFactories.add(event.name!!)
         }
 
+        // the superclasses come first, but their JSON form needs the names of all subclasses
+        val superclasses = ArrayList<TypeSpec>(2)
+        errorSuperclass?.let { name ->
+            val builder = TypeSpec.classBuilder(name)
+                .addModifiers(KModifier.SEALED)
+                .superclass(CustomContractError::class)
+            jsonSerialName(name)?.let {
+                JsonFormFactory.addSealedJsonForm(
+                    builder,
+                    name,
+                    it,
+                    SealedErrorJsonSerializer::class,
+                    ErrorJsonSerializer::class,
+                    errorFactories.map { error -> ClassName("", error) },
+                )
+            }
+            superclasses.add(builder.build())
+        }
+        eventSuperclass?.let { name ->
+            val builder = TypeSpec.classBuilder(name)
+                .addModifiers(KModifier.SEALED)
+                .addSuperinterface(ContractEvent::class)
+            jsonSerialName(name)?.let {
+                JsonFormFactory.addSealedJsonForm(
+                    builder,
+                    name,
+                    it,
+                    SealedEventJsonSerializer::class,
+                    EventJsonSerializer::class,
+                    eventFactories.map { event -> ClassName("", event) },
+                )
+            }
+            superclasses.add(builder.build())
+        }
+        contractBuilder.typeSpecs.addAll(0, superclasses)
+
         if (haveValidBytecode) {
             val abiTypes = artifact.constructor?.inputs?.toAbiTypeParameters() ?: emptyList()
             val abiProperty = PropertySpec.builder("CONSTRUCTOR_ABI", AbiConstructor::class)
@@ -193,7 +233,7 @@ class AbiContractBuilder(
         }
 
         resultClasses.values.forEach { contractBuilder.addType(it) }
-        structRegistry.collectedStructs.forEach { contractBuilder.addType(it.toAbiStructClass()) }
+        structRegistry.collectedStructs.forEach { contractBuilder.addType(it.toAbiStructClass(jsonSerialName = jsonSerialName(it.className))) }
 
         if (errorSuperclass != null) {
             val errorArrayType = List::class.asClassName().parameterizedBy(
@@ -705,7 +745,7 @@ class AbiContractBuilder(
             errorClassName,
             inputs,
             reservedFieldNames = RESERVED_ERROR_FIELD_NAMES,
-        ) { builder, _ ->
+        ) { builder, constructor ->
             builder.superclass(errorSuperclass)
 
             val selector = Bytes(AbiType.computeSignatureHash(error.name, inputs.map { it.abiType }).copyOfRange(0, 4))
@@ -758,6 +798,10 @@ class AbiContractBuilder(
 
             factoryBuilder.addFunction(decodeFunction.build())
             builder.addType(factoryBuilder.build())
+
+            jsonSerialName(errorClassName)?.let {
+                JsonFormFactory.addArgumentsJsonForm(builder, errorClassName, it, ErrorJsonSerializer::class, inputs, constructor.parameters)
+            }
         }
     }
 
@@ -885,6 +929,11 @@ class AbiContractBuilder(
                 """.trimIndent(),
             )
 
+            // before "log" is added, since it is not part of the JSON form
+            jsonSerialName(eventClassName)?.let {
+                JsonFormFactory.addArgumentsJsonForm(builder, eventClassName, it, EventJsonSerializer::class, inputs, constructor.parameters)
+            }
+
             // add "log" parameter to constructor as last argument
             val logParam = ParameterSpec.builder(ContractEvent::log.name, Log::class).build()
             CodeFactory.addConstructorValParameter(
@@ -902,6 +951,13 @@ class AbiContractBuilder(
             // add factory companion object
             builder.addType(factoryBuilder.build())
         }
+    }
+
+    /**
+     * Serial name of the JSON form of the nested class [name], or null if JSON forms are not generated.
+     * */
+    private fun jsonSerialName(name: ClassName): String? {
+        return if (kotlinxSerialization) "$packageName.$contractName.${name.simpleName}" else null
     }
 
     private fun createEventFilterClass(
@@ -1170,7 +1226,7 @@ class AbiContractBuilder(
          * Version of the output of this builder and [ErrorLoaderBuilder]. Bump it whenever the output changes, so
          * build tools invalidate previously generated code.
          * */
-        const val OUTPUT_VERSION = "12"
+        const val OUTPUT_VERSION = "13"
 
         /**
          * Name of the [Middleware] extension property generated for [contractName]: the contract name in lower camel

@@ -9,10 +9,11 @@ import org.jetbrains.kotlin.gradle.plugin.SubpluginOption
 
 /**
  * Adds the kotlinx.serialization compiler plugin to every Kotlin compilation when
- * [EthersSolanaIdlExtension.kotlinxSerialization] is enabled, so that `Json.encodeToString(value)` finds the
- * serializers of generated program bindings without the project applying `org.jetbrains.kotlin.plugin.serialization`.
+ * [EthersAbigenExtension.kotlinxSerialization] or [EthersSolanaIdlExtension.kotlinxSerialization] is enabled, so that
+ * `Json.encodeToString(value)` finds the serializers of generated contract wrappers and program bindings without the
+ * project applying `org.jetbrains.kotlin.plugin.serialization`.
  *
- * It is always applied, and the flag is read in [isApplicable], which the Kotlin Gradle plugin calls once the build
+ * It is always applied, and the flags are read in [isApplicable], which the Kotlin Gradle plugin calls once the build
  * script has been evaluated. The compiler plugin artifact has no version, so the Kotlin Gradle plugin resolves it at its
  * own version, which always matches the compiler. A project that applies the serialization plugin itself keeps it, and
  * this one stays out of the way, whichever of the two was applied first.
@@ -22,8 +23,9 @@ abstract class KotlinxSerializationSubplugin : KotlinCompilerPluginSupportPlugin
 
     override fun isApplicable(kotlinCompilation: KotlinCompilation<*>): Boolean {
         val project = kotlinCompilation.target.project
-        val extension = project.extensions.findByType(EthersSolanaIdlExtension::class.java) ?: return false
-        return extension.kotlinxSerialization.get() && !hasSerializationPlugin(project)
+        val enabled = project.extensions.findByType(EthersAbigenExtension::class.java)?.kotlinxSerialization?.get() == true ||
+            project.extensions.findByType(EthersSolanaIdlExtension::class.java)?.kotlinxSerialization?.get() == true
+        return enabled && !hasSerializationPlugin(project)
     }
 
     /** Whether another plugin, normally the official serialization plugin, already adds the compiler plugin. */

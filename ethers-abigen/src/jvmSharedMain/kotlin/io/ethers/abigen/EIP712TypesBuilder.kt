@@ -24,6 +24,8 @@ import java.io.File
  *
  * Every type in [types] is generated, except `EIP712Domain`, which `io.ethers.abi.eip712.EIP712Domain` covers.
  *
+ * With `kotlinxSerialization`, each struct also gets a JSON form, as in [AbiContractBuilder].
+ *
  * Use [EIP712TypesBuilder.fromJson] to parse a typed-data document or a bare `types` object.
  *
  * IMPORTANT: This builder shares its output with [AbiContractBuilder], bump [AbiContractBuilder.OUTPUT_VERSION] when
@@ -34,6 +36,7 @@ class EIP712TypesBuilder(
     private val packageName: String,
     private val destination: File,
     private val types: EIP712Types,
+    private val kotlinxSerialization: Boolean = false,
 ) {
     /**
      * Generates the wrapper object, writes it to the destination directory, and returns its canonical name (e.g.
@@ -44,7 +47,11 @@ class EIP712TypesBuilder(
             throw IllegalArgumentException("${types.sourceName}: '$wrapperName' is not a valid Kotlin class name")
         }
 
-        val registry = AbiStructRegistry(packageName, wrapperName)
+        val registry = AbiStructRegistry(
+            packageName,
+            wrapperName,
+            if (kotlinxSerialization) setOf(JSON_SERIALIZER) else emptySet(),
+        )
 
         // all top-level types, in declaration order. Structs referenced by others resolve to the same classes,
         // since the registry deduplicates them by name and ABI type
@@ -53,7 +60,10 @@ class EIP712TypesBuilder(
 
         val wrapper = TypeSpec.objectBuilder(wrapperName)
             .addKdoc("EIP-712 typed-data structs: %L.", structs.joinToString { "[${it.className.simpleName}]" })
-        structs.forEach { wrapper.addType(it.toAbiStructClass("EIP-712 struct")) }
+        structs.forEach {
+            val jsonSerialName = if (kotlinxSerialization) it.className.canonicalName else null
+            wrapper.addType(it.toAbiStructClass("EIP-712 struct", jsonSerialName))
+        }
 
         FileSpec.builder(packageName, wrapperName)
             .indent("    ")

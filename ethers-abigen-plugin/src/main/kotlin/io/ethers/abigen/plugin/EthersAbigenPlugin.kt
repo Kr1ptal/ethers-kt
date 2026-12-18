@@ -22,6 +22,7 @@ abstract class EthersAbigenPlugin : Plugin<Project> {
             it.eip712Sources.set(ext.eip712Sources)
             it.functionRenames.set(ext.functionRenames)
             it.generateMiddlewareExtensions.set(ext.generateMiddlewareExtensions)
+            it.kotlinxSerialization.set(ext.kotlinxSerialization)
             it.outputDir.set(ext.outputDir)
 
             // Configure external properties only (internal properties are initialized in task)

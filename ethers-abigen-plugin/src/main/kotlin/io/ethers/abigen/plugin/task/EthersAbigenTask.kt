@@ -64,6 +64,12 @@ abstract class EthersAbigenTask @Inject constructor(private val executor: Worker
     abstract val generateMiddlewareExtensions: Property<Boolean>
 
     /**
+     * Whether to generate a kotlinx.serialization JSON form for structs, events and custom errors.
+     * */
+    @get:Input
+    abstract val kotlinxSerialization: Property<Boolean>
+
+    /**
      * Directory where the generated Kotlin files will be placed. Path is relative to the project build directory.
      * */
     @get:Input
@@ -145,6 +151,7 @@ abstract class EthersAbigenTask @Inject constructor(private val executor: Worker
                     it.destination.set(destDir)
                     it.functionRenames.set(functionRenames)
                     it.generateMiddlewareExtensions.set(generateMiddlewareExtensions)
+                    it.kotlinxSerialization.set(kotlinxSerialization)
                     it.errorLoaderName.set(errorLoaderBuilder.canonicalName)
                     it.canonicalNameFile.set(resultFile)
                 }
@@ -164,6 +171,7 @@ abstract class EthersAbigenTask @Inject constructor(private val executor: Worker
                 queue.submit(EIP712Work::class.java) {
                     it.types.set(source)
                     it.destination.set(destDir)
+                    it.kotlinxSerialization.set(kotlinxSerialization)
                 }
             }
         }

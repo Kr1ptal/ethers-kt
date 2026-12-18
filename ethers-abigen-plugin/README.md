@@ -70,6 +70,10 @@ ethersAbigen {
     // default is false
     generateMiddlewareExtensions = true
 
+    // generate a kotlinx.serialization JSON form for structs, events and custom errors, and wire the
+    // kotlinx.serialization compiler plugin into the Kotlin compilations (default: false)
+    kotlinxSerialization = true
+
     // build a Foundry project with `forge build` and generate wrappers for its contracts into the given package
     foundrySource("com.example.contracts") {
         foundryRoot = "src/main/solidity" // set by default
@@ -84,6 +88,30 @@ ethersAbigen {
     eip712DirectorySource("src/main/eip712")
 }
 ```
+
+### JSON form
+
+With `kotlinxSerialization = true`, every struct (from an ABI or EIP-712 types), event and custom error also gets a
+nested `JsonSerializer`, which its `@Serializable(with = ...)` annotation names. That one line is the whole setup: the
+kotlinx.serialization runtime comes with `ethers-abi`, and the plugin adds the kotlinx.serialization compiler plugin to
+the project's Kotlin compilations, at the project's own Kotlin version. A project that already applies
+`org.jetbrains.kotlin.plugin.serialization` keeps it.
+
+```kotlin
+val json = Json.encodeToString(order) // {"salt":"1","maker":"0x...","metadata":"0x..."}
+val decoded = Json.decodeFromString<PolymarketOrders.Order>(json)
+
+// an event is its log with the decoded arguments under `args`
+Json.encodeToString(transfer) // {"address":"0x...","topics":[...],...,"args":{"from":"0x...","to":"0x...","value":"1"}}
+
+// a custom error is its name with the arguments, here encoded from any error of the contract
+Json.encodeToString(Token.decodeErrorOrNull(revertData)) // {"errorName":"Rejected","args":{"reason":"..."}}
+```
+
+It works in lists, maps and your own `@Serializable` classes. The sealed `<Contract>.Event` and `<Contract>.Error`
+supertypes have it as well, so the results of `decodeEventOrNull` and `decodeErrorOrNull` can be encoded, and decoded
+back into the concrete type. The `<Function>Result` classes have no JSON form. See the
+[ethers-abi README](../ethers-abi/README.md#json-form-of-abi-values) for the representation.
 
 ### EIP-712 structs
 

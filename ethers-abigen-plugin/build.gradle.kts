@@ -61,9 +61,9 @@ tasks.shadowJar {
     mergeServiceFiles()
 }
 
-// The JVM artifacts of ethers-solana and its dependencies, which TestKit builds compile generated bindings against as
-// plain files, since this build's modules are not published to a repository they can resolve.
-val solanaConsumerClasspath: Configuration by configurations.creating {
+// The JVM artifacts of ethers-abi, ethers-solana and their dependencies, which TestKit builds compile generated code
+// against as plain files, since this build's modules are not published to a repository they can resolve.
+val consumerClasspath: Configuration by configurations.creating {
     isCanBeConsumed = false
     isCanBeResolved = true
     attributes {
@@ -81,7 +81,8 @@ val serializationGradlePlugin: Configuration by configurations.creating {
 }
 
 dependencies {
-    solanaConsumerClasspath(project(":ethers-solana"))
+    consumerClasspath(project(":ethers-abi"))
+    consumerClasspath(project(":ethers-solana"))
     serializationGradlePlugin("org.jetbrains.kotlin:kotlin-serialization:${libs.versions.kotlin.get()}")
     testRuntimeOnly("org.jetbrains.kotlin:kotlin-serialization:${libs.versions.kotlin.get()}")
 }
@@ -91,10 +92,10 @@ tasks.pluginUnderTestMetadata {
 }
 
 tasks.test {
-    inputs.files(solanaConsumerClasspath).withPropertyName("solanaConsumerClasspath").withNormalizer(ClasspathNormalizer::class.java)
-    val consumerClasspath = solanaConsumerClasspath.elements
+    inputs.files(consumerClasspath).withPropertyName("consumerClasspath").withNormalizer(ClasspathNormalizer::class.java)
+    val classpathElements = consumerClasspath.elements
     systemProperty("ethers.kotlinVersion", libs.versions.kotlin.get())
-    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dethers.solanaConsumerClasspath=${consumerClasspath.get().joinToString(File.pathSeparator) { it.asFile.absolutePath }}") })
+    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dethers.consumerClasspath=${classpathElements.get().joinToString(File.pathSeparator) { it.asFile.absolutePath }}") })
     useJUnitPlatform()
     javaLauncher.set(
         javaToolchains.launcherFor {

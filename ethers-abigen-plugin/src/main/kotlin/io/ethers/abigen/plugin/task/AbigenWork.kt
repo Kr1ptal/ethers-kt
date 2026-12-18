@@ -29,6 +29,7 @@ abstract class AbigenWork : WorkAction<AbigenWork.Parameters> {
             abi,
             parameters.functionRenames.get(),
             parameters.generateMiddlewareExtensions.get(),
+            parameters.kotlinxSerialization.get(),
         ).build(parameters.errorLoaderName.get())
 
         parameters.canonicalNameFile.get().asFile.writeText(canonicalName)
@@ -40,6 +41,7 @@ abstract class AbigenWork : WorkAction<AbigenWork.Parameters> {
         val destination: Property<File>
         val functionRenames: MapProperty<String, String>
         val generateMiddlewareExtensions: Property<Boolean>
+        val kotlinxSerialization: Property<Boolean>
         val errorLoaderName: Property<String>
         val canonicalNameFile: RegularFileProperty
     }
