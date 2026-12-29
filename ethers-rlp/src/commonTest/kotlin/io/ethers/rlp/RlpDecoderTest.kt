@@ -7,6 +7,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.datatest.withData
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 
 class RlpDecoderTest : FunSpec({
@@ -34,6 +35,41 @@ class RlpDecoderTest : FunSpec({
             val rlp = RlpDecoder(input.hexToByteArray())
             val v = rlp.decodeLong()
             v shouldBe result
+        }
+    }
+
+    context("decode - invalid integers") {
+        listOf(
+            "zero byte" to "00",
+            "leading zero" to "820001",
+            "leading zero in 8 bytes" to "880011223344556677",
+            "leading zero in 9 bytes" to "89000000000000000001",
+        ).forEach { (name, hex) ->
+            test("$name: Long") { assertInvalidLong(hex) }
+
+            test("$name: BigInteger") {
+                val rlp = RlpDecoder(hex.hexToByteArray())
+                rlp.decodeBigIntegerOrNull() shouldBe null
+                rlp.error.shouldNotBeNull()
+
+                shouldThrow<RlpDecoderException> { RlpDecoder(hex.hexToByteArray()).decodeBigInteger() }
+            }
+        }
+
+        test("Long above 64 bits") {
+            assertInvalidLong("89010000000000000001")
+            assertInvalidLong("a0" + "ff".repeat(32))
+        }
+
+        test("invalid integer in a list") {
+            RlpDecoder("c401820001".hexToByteArray()).decodeAsListOrNull { decodeLongOrNull() } shouldBe null
+        }
+
+        test("the same bytes decode as a ByteArray") {
+            listOf("00" to "00", "820001" to "0001", "89010000000000000001" to "010000000000000001")
+                .forEach { (hex, expected) ->
+                    RlpDecoder(hex.hexToByteArray()).decodeByteArray().toHexString() shouldBe expected
+                }
         }
     }
 
@@ -213,3 +249,12 @@ class RlpDecoderTest : FunSpec({
 })
 
 internal fun String.hexToByteArray() = removePrefix("0x").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+private fun assertInvalidLong(hex: String) {
+    val data = hex.hexToByteArray()
+
+    RlpDecoder(data).decodeLongOrMinusOne() shouldBe -1L
+    RlpDecoder(data).decodeLongOrNull() shouldBe null
+    RlpDecoder(data).decodeLongOrElse { 42L } shouldBe 42L
+    shouldThrow<RlpDecoderException> { RlpDecoder(data).decodeLong() }
+}
