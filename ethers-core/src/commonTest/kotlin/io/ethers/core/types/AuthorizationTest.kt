@@ -6,8 +6,10 @@ import io.ethers.core.types.Authorization.Companion.MAGIC
 import io.ethers.rlp.RlpDecoder
 import io.ethers.rlp.RlpEncoder
 import io.github.artificialpb.bignum.BigInteger
+import io.github.artificialpb.bignum.bigIntegerOf
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.inspectors.forAll
 import io.kotest.matchers.shouldBe
 
 class AuthorizationTest : FunSpec({
@@ -15,7 +17,7 @@ class AuthorizationTest : FunSpec({
     context("initialization") {
         test("valid parameters") {
             val auth = AuthorizationFactory.create(
-                chainId = 1L,
+                chainId = bigIntegerOf(1),
                 address = Address("0x1234567890123456789012345678901234567890"),
                 nonce = 5L,
                 yParity = 1L,
@@ -23,7 +25,7 @@ class AuthorizationTest : FunSpec({
                 s = BigInteger("111111111", 16),
             )
 
-            auth.chainId shouldBe 1L
+            auth.chainId shouldBe bigIntegerOf(1)
             auth.address shouldBe Address("0x1234567890123456789012345678901234567890")
             auth.nonce shouldBe 5L
             auth.yParity shouldBe 1L
@@ -32,31 +34,35 @@ class AuthorizationTest : FunSpec({
         }
 
         test("chainId can be zero") {
-            AuthorizationFactory.create(chainId = 0L) // should not throw
+            AuthorizationFactory.create(chainId = bigIntegerOf(0)) // should not throw
         }
 
         test("invalid chainId") {
             shouldThrow<IllegalArgumentException> {
-                AuthorizationFactory.create(chainId = -1L)
+                AuthorizationFactory.create(chainId = bigIntegerOf(-1))
+            }
+            shouldThrow<IllegalArgumentException> {
+                AuthorizationFactory.create(chainId = bigIntegerOf(2).pow(256))
             }
         }
 
         test("invalid yParity") {
             shouldThrow<IllegalArgumentException> {
-                AuthorizationFactory.create(yParity = 2L)
+                AuthorizationFactory.create(yParity = -1L)
+            }
+            shouldThrow<IllegalArgumentException> {
+                AuthorizationFactory.create(yParity = 256L)
             }
         }
 
-        test("invalid s value") {
-            val invalidS = BigInteger("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141", 16)
-            shouldThrow<IllegalArgumentException> {
-                AuthorizationFactory.create(s = invalidS)
-            }
-        }
-
-        test("invalid negative nonce") {
-            shouldThrow<IllegalArgumentException> {
-                AuthorizationFactory.create(nonce = -1L)
+        test("invalid r and s values") {
+            listOf(BigInteger("-1"), bigIntegerOf(2).pow(256)).forAll { invalid ->
+                shouldThrow<IllegalArgumentException> {
+                    AuthorizationFactory.create(r = invalid)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    AuthorizationFactory.create(s = invalid)
+                }
             }
         }
     }
@@ -64,7 +70,7 @@ class AuthorizationTest : FunSpec({
     context("RLP encoding") {
         test("encode and decode") {
             val original = AuthorizationFactory.create(
-                chainId = 1L,
+                chainId = bigIntegerOf(1),
                 address = Address("0x1234567890123456789012345678901234567890"),
                 nonce = 5L,
                 yParity = 0L,
@@ -94,7 +100,7 @@ class AuthorizationTest : FunSpec({
     context("JSON serialization") {
         test("serialize and deserialize") {
             val original = AuthorizationFactory.create(
-                chainId = 1L,
+                chainId = bigIntegerOf(1),
                 address = Address("0x1234567890123456789012345678901234567890"),
                 nonce = 5L,
                 yParity = 1L,
@@ -110,7 +116,7 @@ class AuthorizationTest : FunSpec({
 
         test("JSON format matches expected structure") {
             val auth = AuthorizationFactory.create(
-                chainId = 1L,
+                chainId = bigIntegerOf(1),
                 address = Address("0x1234567890123456789012345678901234567890"),
                 nonce = 5L,
                 yParity = 1L,
@@ -128,7 +134,7 @@ class AuthorizationTest : FunSpec({
     context("signature verification") {
         test("signature hash calculation") {
             val auth = AuthorizationFactory.create(
-                chainId = 1L,
+                chainId = bigIntegerOf(1),
                 address = Address("0x1234567890123456789012345678901234567890"),
                 nonce = 5L,
             )

@@ -10,35 +10,43 @@ import io.ethers.rlp.RlpDecoder
 import io.ethers.rlp.RlpEncodable
 import io.ethers.rlp.RlpEncoder
 import io.github.artificialpb.bignum.BigInteger
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.encoding.Decoder
 import kotlin.jvm.JvmStatic
 
 /**
  * EIP-7702 Authorization structure for SetCode transactions.
  * Each authorization allows a specific address to execute code on behalf of the authority.
+ *
+ * @property chainId the chain ID, or `0` if valid on any chain.
+ * @property nonce the nonce of the authority, as an unsigned 64-bit integer.
  */
 @Serializable
 data class Authorization(
-    @Serializable(with = HexLongSerializer::class) val chainId: Long,
+    @Serializable(with = HexBigIntegerSerializer::class) val chainId: BigInteger,
     val address: Address,
-    @Serializable(with = HexLongSerializer::class) val nonce: Long,
-    @Serializable(with = HexLongSerializer::class) val yParity: Long,
+    @Serializable(with = HexUInt64Serializer::class) val nonce: Long,
+    @Serializable(with = HexUInt64Serializer::class) val yParity: Long,
     @Serializable(with = HexBigIntegerSerializer::class) val r: BigInteger,
     @Serializable(with = HexBigIntegerSerializer::class) val s: BigInteger,
 ) : RlpEncodable {
     init {
-        require(chainId == 0L || chainId > 0L) { "chainId must be 0 or positive" }
-        require(nonce >= 0L) { "nonce must be non-negative" }
-        require(yParity == 0L || yParity == 1L) { "yParity must be 0 or 1" }
-        require(s <= SECP256K1N_HALF) { "s value must be less than or equal to secp256k1n/2" }
+        require(isUInt256(chainId)) { "chainId must be an unsigned 256-bit integer" }
+        require(yParity in 0L..0xffL) { "yParity must be an unsigned 8-bit integer" }
+        require(isUInt256(r)) { "r must be an unsigned 256-bit integer" }
+        require(isUInt256(s)) { "s must be an unsigned 256-bit integer" }
     }
 
     /**
      * Recover the authority address from this authorization signature.
      *
-     * @return the recovered authority address, or null if recovery fails
+     * @return the recovered authority address, or null if the signature or [nonce] is invalid
      */
     fun recoverAuthority(): Address? {
+        if (nonce == MAX_NONCE || yParity > 1L || s > SECP256K1N_HALF) return null
+
         val message = getSignatureHash()
         val publicKey = Secp256k1.recoverPublicKey(message, r, s, yParity) ?: return null
         return Address(Secp256k1.publicKeyToAddress(publicKey))
@@ -60,34 +68,27 @@ data class Authorization(
      * @return the keccak256 hash of MAGIC || rlp([chain_id, address, nonce])
      */
     private fun getSignatureHash(): ByteArray {
-        val rlpEncoder = RlpEncoder(getRlpDataSize())
-        rlpEncoder.encodeList(getRlpDataSize()) {
-            encode(chainId)
-            encode(address)
-            encode(nonce)
-        }
+        val bodySize = unsignedBodySize()
+        val rlp = RlpEncoder(MAGIC.size + RlpEncoder.sizeOfList(bodySize), isExactSize = true)
+        rlp.appendRaw(MAGIC[0])
+        rlp.encodeList(bodySize) { encodeUnsignedBody(this) }
 
-        val rlpBytes = rlpEncoder.toByteArray()
-        val magicAndRlp = ByteArray(MAGIC.size + rlpBytes.size)
-        MAGIC.copyInto(magicAndRlp, 0, 0, MAGIC.size)
-        rlpBytes.copyInto(magicAndRlp, MAGIC.size, 0, rlpBytes.size)
-
-        return Hashing.keccak256(magicAndRlp)
-    }
-
-    private fun getRlpDataSize(): Int = with(RlpEncoder) {
-        return sizeOf(chainId) + sizeOf(address) + sizeOf(nonce)
+        return Hashing.keccak256(rlp.toByteArray())
     }
 
     override fun rlpEncode(rlp: RlpEncoder) {
         rlp.encodeList(rlpListBodySize()) {
-            encode(chainId)
-            encode(address)
-            encode(nonce)
+            encodeUnsignedBody(this)
             encode(yParity)
             encode(r)
             encode(s)
         }
+    }
+
+    private fun encodeUnsignedBody(rlp: RlpEncoder) {
+        rlp.encode(chainId)
+        rlp.encode(address)
+        rlp.encode(nonce.toULong())
     }
 
     override fun rlpSize(): Int = with(RlpEncoder) {
@@ -95,7 +96,11 @@ data class Authorization(
     }
 
     private fun rlpListBodySize(): Int = with(RlpEncoder) {
-        return@with sizeOf(chainId) + sizeOf(address) + sizeOf(nonce) + sizeOf(yParity) + sizeOf(r) + sizeOf(s)
+        return@with unsignedBodySize() + sizeOf(yParity) + sizeOf(r) + sizeOf(s)
+    }
+
+    private fun unsignedBodySize(): Int = with(RlpEncoder) {
+        return@with sizeOf(chainId) + sizeOf(address) + sizeOf(nonce.toULong())
     }
 
     companion object : RlpDecodable<Authorization> {
@@ -109,18 +114,40 @@ data class Authorization(
          */
         private val SECP256K1N_HALF = BigInteger("7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0", 16)
 
+        /**
+         * The nonce `2^64 - 1`, which is never valid.
+         */
+        private const val MAX_NONCE = -1L
+
         @JvmStatic
         override fun rlpDecode(rlp: RlpDecoder): Authorization? {
             return rlp.decodeListOrNull {
-                val chainId = rlp.decodeLongOrElse { return null }
-                val address = rlp.decodeOrNull(Address) ?: return null
-                val nonce = rlp.decodeLongOrElse { return null }
-                val yParity = rlp.decodeLongOrElse { return null }
-                val r = rlp.decodeBigIntegerOrNull() ?: return null
-                val s = rlp.decodeBigIntegerOrNull() ?: return null
+                val chainId = decodeBigIntegerOrNull() ?: return null
+                val address = decodeOrNull(Address) ?: return null
+                val nonce = decodeULongOrElse { return null }.toLong()
+                val yParity = decodeLongOrElse { return null }
+                val r = decodeBigIntegerOrNull() ?: return null
+                val s = decodeBigIntegerOrNull() ?: return null
 
                 Authorization(chainId, address, nonce, yParity, r, s)
             }
         }
+
+        private fun isUInt256(value: BigInteger): Boolean {
+            return value.signum() >= 0 && value.bitLength() <= 256
+        }
+    }
+}
+
+/**
+ * Encodes/decodes a [Long] as an unsigned 0x-prefixed hex string. Fails on values above 64 bits.
+ */
+private object HexUInt64Serializer : KSerializer<Long> by HexLongSerializer {
+    override fun deserialize(decoder: Decoder): Long {
+        val value = HexBigIntegerSerializer.deserialize(decoder)
+        if (value.bitLength() > Long.SIZE_BITS) {
+            throw SerializationException("Value does not fit in 64 bits: $value")
+        }
+        return value.toLong()
     }
 }

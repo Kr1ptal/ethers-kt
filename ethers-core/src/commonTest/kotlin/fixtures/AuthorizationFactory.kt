@@ -3,10 +3,11 @@ package fixtures
 import io.ethers.core.types.Address
 import io.ethers.core.types.Authorization
 import io.github.artificialpb.bignum.BigInteger
+import io.github.artificialpb.bignum.bigIntegerOf
 
 object AuthorizationFactory {
     fun create(
-        chainId: Long = 1L,
+        chainId: BigInteger = bigIntegerOf(1),
         address: Address = Address("0x1234567890123456789012345678901234567890"),
         nonce: Long = 0L,
         yParity: Long = 0L,

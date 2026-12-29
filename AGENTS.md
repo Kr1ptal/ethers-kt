@@ -47,7 +47,8 @@ exist only on JVM and Android.
 - Primitives: `Address` (`toChecksumString`, `computeCreate`, `computeCreate2(sender, salt, codeHash)`), `Hash`,
   `Bytes`, `Bloom`.
 - Transactions: `TxLegacy`, `TxAccessList`, `TxDynamicFee`, `TxBlob` (`TxBlob.Sidecar`), `TxSetCode` (EIP-7702,
-  `Authorization` with `recoverAuthority`); `TransactionUnsigned.signatureHash`, `TransactionSigned.rlpDecode`.
+  `Authorization` with `recoverAuthority`, `null` if invalid); `TransactionUnsigned.signatureHash`,
+  `TransactionSigned.rlpDecode`.
 - Signatures: `Signature.recoverFromHash`, `recoverFromMessage`, `verifyFromHash`, `Signature.fromByteArray`.
 - RPC types: `BlockWithTransactions`, `TransactionReceipt`, `Log`, `FeeHistory`, txpool types; `otherFields` keeps
   unknown (e.g. L2) fields. Requests: `CallRequest`, `BlockId`, `LogFilter`.
