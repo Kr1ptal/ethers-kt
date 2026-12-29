@@ -20,7 +20,7 @@ re-exports `ethers-common`, `ethers-rlp` and `ethers-crypto` as `api` dependenci
   `TxType` and `ChainId` describe the type and chain.
 - **EIP-7702 authorizations**: `Authorization` holds a signed authorization tuple for `TxSetCode.authorizationList`,
   with `recoverAuthority` and `verifyAuthority`. Authorizations with an invalid signature decode unchanged, and
-  `recoverAuthority` returns `null` if the signature or nonce is invalid. A chain ID above 63 bits fails to decode.
+  `recoverAuthority` returns `null` if the signature or nonce is invalid.
 - **Signatures**: `Signature` (r, s, v) with signer recovery and verification from a hash or an EIP-191 message
   (`recoverFromHash`, `recoverFromMessage`, `verifyFromHash`, `verifyFromMessage`), 65-byte RSV conversion
   (`toByteArray`, `Signature.fromByteArray`, `Signature.fromHex`) and `recoveryId`.

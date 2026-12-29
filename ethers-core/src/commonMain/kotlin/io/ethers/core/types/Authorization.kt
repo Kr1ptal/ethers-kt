@@ -25,7 +25,7 @@ import kotlin.jvm.JvmStatic
  */
 @Serializable
 data class Authorization(
-    @Serializable(with = HexUInt64Serializer::class) val chainId: Long,
+    @Serializable(with = HexBigIntegerSerializer::class) val chainId: BigInteger,
     val address: Address,
     @Serializable(with = HexUInt64Serializer::class) val nonce: Long,
     @Serializable(with = HexUInt64Serializer::class) val yParity: Long,
@@ -33,7 +33,7 @@ data class Authorization(
     @Serializable(with = HexBigIntegerSerializer::class) val s: BigInteger,
 ) : RlpEncodable {
     init {
-        require(chainId >= 0L) { "chainId must be 0 or positive" }
+        require(isUInt256(chainId)) { "chainId must be an unsigned 256-bit integer" }
         require(yParity in 0L..0xffL) { "yParity must be an unsigned 8-bit integer" }
         require(isUInt256(r)) { "r must be an unsigned 256-bit integer" }
         require(isUInt256(s)) { "s must be an unsigned 256-bit integer" }
@@ -88,8 +88,7 @@ data class Authorization(
     private fun encodeUnsignedBody(rlp: RlpEncoder) {
         rlp.encode(chainId)
         rlp.encode(address)
-        // the encoder does not take negative values, which here are unsigned ones that use all 8 bytes
-        if (nonce >= 0L) rlp.encode(nonce) else rlp.encode(nonce.toBigEndianBytes())
+        rlp.encode(nonce.toULong())
     }
 
     override fun rlpSize(): Int = with(RlpEncoder) {
@@ -101,9 +100,7 @@ data class Authorization(
     }
 
     private fun unsignedBodySize(): Int = with(RlpEncoder) {
-        return@with sizeOf(chainId) +
-            sizeOf(address) +
-            (if (nonce >= 0L) sizeOf(nonce) else 1 + Long.SIZE_BYTES)
+        return@with sizeOf(chainId) + sizeOf(address) + sizeOf(nonce.toULong())
     }
 
     companion object : RlpDecodable<Authorization> {
@@ -124,31 +121,20 @@ data class Authorization(
 
         @JvmStatic
         override fun rlpDecode(rlp: RlpDecoder): Authorization? {
-            val startPosition = rlp.position
-            val ret = rlp.decodeListOrNull {
-                val chainId = decodeLongOrElse { return null }
+            return rlp.decodeListOrNull {
+                val chainId = decodeBigIntegerOrNull() ?: return null
                 val address = decodeOrNull(Address) ?: return null
-                val nonce = decodeLongOrElse { return null }
+                val nonce = decodeULongOrElse { return null }.toLong()
                 val yParity = decodeLongOrElse { return null }
                 val r = decodeBigIntegerOrNull() ?: return null
                 val s = decodeBigIntegerOrNull() ?: return null
 
                 Authorization(chainId, address, nonce, yParity, r, s)
-            } ?: return null
-
-            // an integer that has leading zeros, or was cut to 64 bits, took more bytes than its encoding
-            if (rlp.position - startPosition != ret.rlpSize()) {
-                return rlp.error("Authorization has an invalid integer")
             }
-            return ret
         }
 
         private fun isUInt256(value: BigInteger): Boolean {
             return value.signum() >= 0 && value.bitLength() <= 256
-        }
-
-        private fun Long.toBigEndianBytes(): ByteArray {
-            return ByteArray(Long.SIZE_BYTES) { (this shr (56 - 8 * it)).toByte() }
         }
     }
 }

@@ -30,7 +30,7 @@ class AuthorizationDecodingTest : FunSpec({
             "zero r" to Tuple(r = bigIntegerOf(0)),
             "max r" to Tuple(r = MAX_UINT256),
             "max nonce" to Tuple(nonce = MAX_UINT64),
-            "all fields at their max" to Tuple(MAX_INT64, MAX_UINT64, MAX_UINT8, MAX_UINT256, MAX_UINT256),
+            "all fields at their max" to Tuple(MAX_UINT256, MAX_UINT64, MAX_UINT8, MAX_UINT256, MAX_UINT256),
         ).forEach { (name, tuple) ->
             test("$name: RLP") {
                 val raw = tuple.toSignedTransactionRlp()
@@ -65,7 +65,9 @@ class AuthorizationDecodingTest : FunSpec({
     context("signed authorization with values at the limits") {
         listOf(
             "chain ID 0" to Tuple(chainId = bigIntegerOf(0)),
-            "chain ID 2^63 - 1" to Tuple(chainId = MAX_INT64),
+            "chain ID 2^63" to Tuple(chainId = TWO.pow(63)),
+            "chain ID 2^64 + 1" to Tuple(chainId = TWO.pow(64) + bigIntegerOf(1)),
+            "chain ID 2^256 - 1" to Tuple(chainId = MAX_UINT256),
             "nonce 2^63 - 1" to Tuple(nonce = MAX_INT64),
             "nonce 2^63" to Tuple(nonce = TWO.pow(63)),
             "nonce 2^64 - 2" to Tuple(nonce = MAX_UINT64 - bigIntegerOf(1)),
@@ -92,8 +94,6 @@ class AuthorizationDecodingTest : FunSpec({
 
     context("authorization that fails to decode") {
         listOf(
-            "chain ID 2^63" to Tuple(chainId = TWO.pow(63)),
-            "chain ID 2^64 + 1" to Tuple(chainId = TWO.pow(64) + bigIntegerOf(1)),
             "chain ID above 256 bits" to Tuple(chainId = TWO.pow(256)),
             "nonce above 64 bits" to Tuple(nonce = TWO.pow(64)),
             "y parity above 8 bits" to Tuple(yParity = TWO.pow(8)),
@@ -118,7 +118,9 @@ class AuthorizationDecodingTest : FunSpec({
         // chain ID 1, zero address, nonce 0, y parity 0, r 1, s 1
         val address = "94" + "00".repeat(20)
         listOf(
-            "integer with a leading zero" to "dc01${address}820001800101",
+            "chain ID with a leading zero" to "dc820001${address}80800101",
+            "nonce with a leading zero" to "dc01${address}820001800101",
+            "zero encoded as a zero byte" to "da01${address}00800101",
             "19-byte address" to "d90193" + "00".repeat(19) + "80800101",
             "missing address" to "c60180" + "80800101",
             "missing s" to "d901${address}808001",

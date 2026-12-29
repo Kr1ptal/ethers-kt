@@ -193,8 +193,8 @@ class TransactionUnsignedTest : FunSpec({
                 chainId = 1L,
                 accessList = accessList,
                 authorizationList = listOf(
-                    AuthorizationFactory.create(chainId = 1L, nonce = 0L),
-                    AuthorizationFactory.create(chainId = 1L, nonce = 1L),
+                    AuthorizationFactory.create(chainId = bigIntegerOf(1), nonce = 0L),
+                    AuthorizationFactory.create(chainId = bigIntegerOf(1), nonce = 1L),
                 ),
             )
 
@@ -259,8 +259,8 @@ class TransactionUnsignedTest : FunSpec({
                 chainId = 1L,
                 accessList = accessList,
                 authorizationList = listOf(
-                    AuthorizationFactory.create(chainId = 1L, nonce = 0L),
-                    AuthorizationFactory.create(chainId = 1L, nonce = 1L),
+                    AuthorizationFactory.create(chainId = bigIntegerOf(1), nonce = 0L),
+                    AuthorizationFactory.create(chainId = bigIntegerOf(1), nonce = 1L),
                 ),
             ),
         ) { tx ->
@@ -377,7 +377,7 @@ class TransactionUnsignedTest : FunSpec({
                 data = Bytes("0x1214abcdef12445980"),
                 chainId = 1L,
                 accessList = emptyList(),
-                authorizationList = listOf(AuthorizationFactory.create(chainId = 1L, nonce = 0L)),
+                authorizationList = listOf(AuthorizationFactory.create(chainId = bigIntegerOf(1), nonce = 0L)),
             )
 
             // Encode with zero signature appended
