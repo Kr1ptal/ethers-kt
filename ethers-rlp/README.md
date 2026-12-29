@@ -7,15 +7,16 @@ types (`Address`, `Hash`, transactions, ...) implement the interfaces below; dep
 
 ## Features
 
-- **Encoder**: `RlpEncoder` encodes `Long`, `BigInteger`, `ByteArray` and any `RlpEncodable` with `encode`, nested
-  lists with `encodeList` (DSL block, or a `List<RlpEncodable>`) or `startList` / `finishList`, and raw bytes with
+- **Encoder**: `RlpEncoder` encodes `Long`, `ULong`, `BigInteger`, `ByteArray` and any `RlpEncodable` with `encode`,
+  nested lists with `encodeList` (DSL block, or a `List<RlpEncodable>`) or `startList` / `finishList`, and raw bytes with
   `appendRaw`. Pass an exact size (`RlpEncoder(size, isExactSize = true)`) to avoid buffer growth.
 - **Size calculation**: `RlpEncoder.sizeOf`, `sizeOfList`, `sizeOfListBody`, `lengthOfSizeInBytes` compute encoded
   sizes without encoding, used to pre-size buffers and list headers.
-- **Decoder**: `RlpDecoder` decodes `decodeLong`, `decodeBigInteger`, `decodeByteArray` and nested data with
-  `decodeListOrNull`, `decodeAsListOrNull` and `decodeOrNull(RlpDecodable)`. Each has a non-throwing variant
-  (`...OrNull`, `decodeLongOrMinusOne`, `decodeLongOrElse`, `decodeOptionalOrElse`) that records `error` instead of
-  throwing `RlpDecoderException`. Also `peekByte`, `readByte`, `isNextElementList`, `position`, `isDone`.
+- **Decoder**: `RlpDecoder` decodes `decodeLong`, `decodeULong`, `decodeBigInteger`, `decodeByteArray` and nested data
+  with `decodeListOrNull`, `decodeAsListOrNull` and `decodeOrNull(RlpDecodable)`. Each has a non-throwing variant
+  (`...OrNull`, `decodeLongOrMinusOne`, `decodeLongOrElse`, `decodeULongOrElse`, `decodeOptionalOrElse`) that
+  records `error` instead of throwing `RlpDecoderException`. Also `peekByte`, `readByte`, `isNextElementList`,
+  `position`, `isDone`.
 - **Custom types**: implement `RlpEncodable` (`rlpEncode`, `rlpSize`, `toRlp`) on the type and `RlpDecodable`
   (`rlpDecode(RlpDecoder)`, `rlpDecode(ByteArray)`) on its companion object. `RlpListAction` and
   `RlpDecoder.Supplier` are the Java-friendly list callbacks.
