@@ -126,38 +126,22 @@ data class Authorization(
         override fun rlpDecode(rlp: RlpDecoder): Authorization? {
             val startPosition = rlp.position
             val ret = rlp.decodeListOrNull {
-                if (!isNextUInt(Long.SIZE_BYTES)) return error("Invalid authorization chainId")
                 val chainId = decodeLongOrElse { return null }
-                if (chainId < 0L) return error("Invalid authorization chainId")
                 val address = decodeOrNull(Address) ?: return null
-                if (!isNextUInt(Long.SIZE_BYTES)) return error("Invalid authorization nonce")
                 val nonce = decodeLongOrElse { return null }
-                if (!isNextUInt(1)) return error("Invalid authorization yParity")
                 val yParity = decodeLongOrElse { return null }
-                if (!isNextUInt(32)) return error("Invalid authorization r")
                 val r = decodeBigIntegerOrNull() ?: return null
-                if (!isNextUInt(32)) return error("Invalid authorization s")
                 val s = decodeBigIntegerOrNull() ?: return null
 
                 Authorization(chainId, address, nonce, yParity, r, s)
             } ?: return null
 
-            // integers with leading zeros are invalid, and take more bytes than their encoding
+            // an integer that has leading zeros, or was cut to 64 bits, took more bytes than its encoding
             if (rlp.position - startPosition != ret.rlpSize()) {
-                return rlp.error("Authorization has an integer with leading zeros")
+                return rlp.error("Authorization has an invalid integer")
             }
             return ret
         }
-
-        /**
-         * Whether the next element can be an unsigned integer of up to [maxBytes] bytes.
-         */
-        private fun RlpDecoder.isNextUInt(maxBytes: Int): Boolean {
-            // zero is encoded as an empty string, so a zero byte is not valid
-            return !isDone && (peekByte().toInt() and 0xff) in 1..RLP_EMPTY_STRING + maxBytes
-        }
-
-        private const val RLP_EMPTY_STRING = 0x80
 
         private fun isUInt256(value: BigInteger): Boolean {
             return value.signum() >= 0 && value.bitLength() <= 256

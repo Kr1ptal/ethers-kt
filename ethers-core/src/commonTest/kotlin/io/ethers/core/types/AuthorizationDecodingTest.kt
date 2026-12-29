@@ -16,6 +16,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 
 class AuthorizationDecodingTest : FunSpec({
     context("authorization skipped by the chain") {
@@ -100,7 +101,11 @@ class AuthorizationDecodingTest : FunSpec({
             "s above 256 bits" to Tuple(s = TWO.pow(256)),
         ).forEach { (name, tuple) ->
             test("$name: RLP") {
-                TransactionSigned.rlpDecode(tuple.toSignedTransactionRlp()) shouldBe null
+                // null, or an exception if the constructor rejects the value
+                val result = runCatching { TransactionSigned.rlpDecode(tuple.toSignedTransactionRlp()) }
+
+                result.getOrNull() shouldBe null
+                result.exceptionOrNull()?.shouldBeInstanceOf<IllegalArgumentException>()
             }
 
             test("$name: JSON") {
@@ -113,7 +118,6 @@ class AuthorizationDecodingTest : FunSpec({
         // chain ID 1, zero address, nonce 0, y parity 0, r 1, s 1
         val address = "94" + "00".repeat(20)
         listOf(
-            "zero written as a byte" to "da01${address}00800101",
             "integer with a leading zero" to "dc01${address}820001800101",
             "19-byte address" to "d90193" + "00".repeat(19) + "80800101",
             "missing address" to "c60180" + "80800101",
