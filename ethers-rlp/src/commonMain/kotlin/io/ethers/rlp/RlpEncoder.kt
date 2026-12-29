@@ -195,36 +195,31 @@ class RlpEncoder @JvmOverloads constructor(
             throw IllegalArgumentException("Negative values are not supported: $value")
         }
 
-        if (value == 0L) {
+        return encode(value.toULong())
+    }
+
+    fun encode(value: ULong): RlpEncoder {
+        if (value == 0UL) {
             ensureCapacity(1)
             buffer.writeByte(RLP_NULL.toByte())
             return this
         }
 
-        var bitShift = 56
-        while (bitShift >= 0 && value shr bitShift == 0L) {
-            bitShift -= 8
+        if (value < RLP_STRING_SHORT.toULong()) {
+            ensureCapacity(1)
+            buffer.writeByte(value.toByte())
+            return this
         }
 
-        val nonZeroLength = bitShift / 8 + 1
+        val length = lengthInBytes(value)
+        ensureCapacity(1 + length)
 
-        when {
-            nonZeroLength == 1 && value < RLP_STRING_SHORT -> {
-                ensureCapacity(1)
-                buffer.writeByte(value.toByte())
-            }
-
-            // always true, long == 8 bytes:
-            // nonZeroLength <= MAX_SHORT_LENGTH -> {
-            else -> {
-                ensureCapacity(1 + nonZeroLength)
-
-                buffer.writeByte((RLP_STRING_SHORT + nonZeroLength).toByte())
-                while (bitShift >= 0) {
-                    buffer.writeByte((value shr bitShift and 0xff).toByte())
-                    bitShift -= 8
-                }
-            }
+        // always a short string, long has max 8 bytes
+        buffer.writeByte((RLP_STRING_SHORT + length).toByte())
+        var bitShift = (length - 1) * 8
+        while (bitShift >= 0) {
+            buffer.writeByte((value shr bitShift).toByte())
+            bitShift -= 8
         }
 
         return this
@@ -353,24 +348,19 @@ class RlpEncoder @JvmOverloads constructor(
                 throw IllegalArgumentException("Negative values are not supported: $value")
             }
 
-            if (value == 0L) {
-                return 1
-            }
+            return sizeOf(value.toULong())
+        }
 
-            var bitShift = 56
-            while (bitShift >= 0 && value shr bitShift == 0L) {
-                bitShift -= 8
-            }
+        /**
+         * Return the size of the RLP encoding of [value], without actually encoding it.
+         * */
+        @JvmStatic
+        fun sizeOf(value: ULong): Int {
+            return if (value < RLP_STRING_SHORT.toULong()) 1 else 1 + lengthInBytes(value)
+        }
 
-            val nonZeroLength = bitShift / 8 + 1
-
-            return when {
-                nonZeroLength == 1 && value < RLP_STRING_SHORT -> 1
-
-                // always true, long == 8 bytes:
-                // nonZeroLength <= MAX_SHORT_LENGTH -> {
-                else -> 1 + nonZeroLength
-            }
+        private fun lengthInBytes(value: ULong): Int {
+            return (ULong.SIZE_BITS - value.countLeadingZeroBits() + 7) / 8
         }
 
         /**

@@ -293,6 +293,30 @@ class RlpDecoder(private val array: ByteArray) {
     }
 
     /**
+     * Decode the element as a primitive [ULong], or return the result of [default] if it cannot be decoded.
+     *
+     * @return decoded [ULong], or result of [default] if the element is not a valid [ULong].
+     * */
+    inline fun decodeULongOrElse(default: () -> ULong): ULong {
+        contract {
+            callsInPlace(default, InvocationKind.AT_MOST_ONCE)
+        }
+
+        val ret = decodeLongOrMinusOne()
+        return if (error == null) ret.toULong() else default()
+    }
+
+    /**
+     * Decode element as a primitive [ULong].
+     *
+     * @return decoded [ULong].
+     * @throws RlpDecoderException if element is not a valid [ULong].
+     * */
+    fun decodeULong(): ULong {
+        return decodeLong().toULong()
+    }
+
+    /**
      * Decode and return the result using [decodable].
      *
      * @return result of [decodable].

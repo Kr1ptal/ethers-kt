@@ -38,6 +38,22 @@ class RlpDecoderTest : FunSpec({
         }
     }
 
+    context("decode - ULong") {
+        listOf(
+            0UL to "80",
+            127UL to "7f",
+            128UL to "8180",
+            Long.MAX_VALUE.toULong() to "887fffffffffffffff",
+            Long.MAX_VALUE.toULong() + 1UL to "888000000000000000",
+            ULong.MAX_VALUE to "88ffffffffffffffff",
+        ).forEach { (value, hex) ->
+            test("$value") {
+                RlpDecoder(hex.hexToByteArray()).decodeULong() shouldBe value
+                RlpDecoder(hex.hexToByteArray()).decodeULongOrElse { 42UL } shouldBe value
+            }
+        }
+    }
+
     context("decode - invalid integers") {
         listOf(
             "zero byte" to "00",
@@ -256,5 +272,7 @@ private fun assertInvalidLong(hex: String) {
     RlpDecoder(data).decodeLongOrMinusOne() shouldBe -1L
     RlpDecoder(data).decodeLongOrNull() shouldBe null
     RlpDecoder(data).decodeLongOrElse { 42L } shouldBe 42L
+    RlpDecoder(data).decodeULongOrElse { 42UL } shouldBe 42UL
     shouldThrow<RlpDecoderException> { RlpDecoder(data).decodeLong() }
+    shouldThrow<RlpDecoderException> { RlpDecoder(data).decodeULong() }
 }
