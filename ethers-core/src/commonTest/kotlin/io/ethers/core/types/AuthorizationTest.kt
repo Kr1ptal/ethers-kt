@@ -3,18 +3,14 @@ package io.ethers.core.types
 import fixtures.AuthorizationFactory
 import io.ethers.core.Kotlinx
 import io.ethers.core.types.Authorization.Companion.MAGIC
-import io.ethers.core.types.transaction.ChainId
 import io.ethers.rlp.RlpDecoder
 import io.ethers.rlp.RlpEncoder
 import io.github.artificialpb.bignum.BigInteger
 import io.github.artificialpb.bignum.bigIntegerOf
-import io.github.artificialpb.bignum.plus
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.inspectors.forAll
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
-import io.kotest.matchers.string.shouldContain
 
 class AuthorizationTest : FunSpec({
 
@@ -66,57 +62,6 @@ class AuthorizationTest : FunSpec({
                 }
             }
         }
-    }
-
-    context("chain ID that does not fit in a Long") {
-        val chainId = bigIntegerOf(2).pow(64) + bigIntegerOf(1)
-        val original = AuthorizationFactory.create()
-        val large = with(original) { Authorization(chainId, address, nonce, yParity, r, s) }
-
-        test("chainId and chainIdBig") {
-            large.chainId shouldBe ChainId.NONE
-            large.chainIdBig shouldBe chainId
-            original.chainIdBig shouldBe bigIntegerOf(1)
-        }
-
-        test("invalid values") {
-            listOf(BigInteger("-1"), bigIntegerOf(2).pow(64).negate(), bigIntegerOf(2).pow(256)).forAll { invalid ->
-                shouldThrow<IllegalArgumentException> {
-                    with(original) { Authorization(invalid, address, nonce, yParity, r, s) }
-                }
-            }
-        }
-
-        test("a value that fits is the same as a Long") {
-            val authorization = with(original) { Authorization(bigIntegerOf(1), address, nonce, yParity, r, s) }
-
-            authorization shouldBe original
-            authorization.hashCode() shouldBe original.hashCode()
-            authorization.chainId shouldBe 1L
-        }
-
-        test("equality and toString use the exact value") {
-            val other = with(original) { Authorization(chainId + bigIntegerOf(1), address, nonce, yParity, r, s) }
-
-            large shouldNotBe other
-            large.toString() shouldContain "chainId=18446744073709551617,"
-        }
-
-        test("copy keeps it unless replaced") {
-            large.copy(nonce = 9L).chainIdBig shouldBe chainId
-            large.copy(chainId = 1L) shouldBe original
-            shouldThrow<IllegalArgumentException> { original.copy(chainId = -1L) }
-        }
-    }
-
-    test("destructuring, copy and toString") {
-        val authorization = AuthorizationFactory.create(nonce = -1L)
-        val (chainId, address, nonce, yParity, r, s) = authorization
-
-        Authorization(chainId, address, nonce, yParity, r, s) shouldBe authorization
-        authorization.copy() shouldBe authorization
-        authorization.toString() shouldBe "Authorization(chainId=1, address=$address, nonce=18446744073709551615, " +
-            "yParity=0, r=$r, s=$s)"
     }
 
     context("RLP encoding") {

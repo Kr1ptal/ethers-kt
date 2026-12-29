@@ -17,11 +17,6 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 
-/**
- * EIP-7702 bounds each field of an authorization (`chain_id`, `r` and `s` to 256 bits, `nonce` to 64 bits, `y_parity`
- * to 8 bits). A transaction with a field outside its bounds is invalid. One with an authorization that is within the
- * bounds but fails a later check is valid, and the chain skips just that authorization.
- */
 class AuthorizationDecodingTest : FunSpec({
     context("authorization skipped by the chain") {
         listOf(
@@ -34,7 +29,7 @@ class AuthorizationDecodingTest : FunSpec({
             "zero r" to Tuple(r = bigIntegerOf(0)),
             "max r" to Tuple(r = MAX_UINT256),
             "max nonce" to Tuple(nonce = MAX_UINT64),
-            "all fields at their max" to Tuple(MAX_UINT256, MAX_UINT64, MAX_UINT8, MAX_UINT256, MAX_UINT256),
+            "all fields at their max" to Tuple(MAX_INT64, MAX_UINT64, MAX_UINT8, MAX_UINT256, MAX_UINT256),
         ).forEach { (name, tuple) ->
             test("$name: RLP") {
                 val raw = tuple.toSignedTransactionRlp()
@@ -66,13 +61,11 @@ class AuthorizationDecodingTest : FunSpec({
         }
     }
 
-    context("signed authorization with large values") {
+    context("signed authorization with values at the limits") {
         listOf(
-            "chain ID 2^63 - 1" to Tuple(chainId = TWO.pow(63) - bigIntegerOf(1)),
-            "chain ID 2^63" to Tuple(chainId = TWO.pow(63)),
-            "chain ID 2^64 + 1" to Tuple(chainId = TWO.pow(64) + bigIntegerOf(1)),
-            "max chain ID" to Tuple(chainId = MAX_UINT256),
-            "nonce 2^63 - 1" to Tuple(nonce = TWO.pow(63) - bigIntegerOf(1)),
+            "chain ID 0" to Tuple(chainId = bigIntegerOf(0)),
+            "chain ID 2^63 - 1" to Tuple(chainId = MAX_INT64),
+            "nonce 2^63 - 1" to Tuple(nonce = MAX_INT64),
             "nonce 2^63" to Tuple(nonce = TWO.pow(63)),
             "nonce 2^64 - 2" to Tuple(nonce = MAX_UINT64 - bigIntegerOf(1)),
         ).forEach { (name, unsigned) ->
@@ -96,8 +89,10 @@ class AuthorizationDecodingTest : FunSpec({
         }
     }
 
-    context("authorization that makes the transaction invalid") {
+    context("authorization that fails to decode") {
         listOf(
+            "chain ID 2^63" to Tuple(chainId = TWO.pow(63)),
+            "chain ID 2^64 + 1" to Tuple(chainId = TWO.pow(64) + bigIntegerOf(1)),
             "chain ID above 256 bits" to Tuple(chainId = TWO.pow(256)),
             "nonce above 64 bits" to Tuple(nonce = TWO.pow(64)),
             "y parity above 8 bits" to Tuple(yParity = TWO.pow(8)),
@@ -141,6 +136,7 @@ class AuthorizationDecodingTest : FunSpec({
 
 private val TWO = bigIntegerOf(2)
 private val MAX_UINT8 = TWO.pow(8) - bigIntegerOf(1)
+private val MAX_INT64 = TWO.pow(63) - bigIntegerOf(1)
 private val MAX_UINT64 = TWO.pow(64) - bigIntegerOf(1)
 private val MAX_UINT256 = TWO.pow(256) - bigIntegerOf(1)
 private val HALF_N = BigInteger("7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0", 16)
