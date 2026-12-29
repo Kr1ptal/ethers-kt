@@ -242,7 +242,7 @@ class RlpDecoder(private val array: ByteArray) {
      * @return decoded [BigInteger], or `null` if the element could not be decoded.
      * */
     fun decodeBigIntegerOrNull(): BigInteger? {
-        return getNextElement(false, null, ::takeBigInteger)
+        return getNextElement(false, null) { if (isValidInteger(it)) takeBigInteger(it) else null }
     }
 
     /**
@@ -277,7 +277,7 @@ class RlpDecoder(private val array: ByteArray) {
      * @return decoded [Long], or `-1` if the element is not a valid [Long].
      * */
     fun decodeLongOrMinusOne(): Long {
-        return getNextElement(false, -1L, ::takeLong)
+        return getNextElement(false, -1L) { if (isValidInteger(it, Long.SIZE_BYTES)) takeLong(it) else -1L }
     }
 
     /**
@@ -289,7 +289,31 @@ class RlpDecoder(private val array: ByteArray) {
      * @return decoded [Long], or `null` if the element is not a valid [Long].
      * */
     fun decodeLongOrNull(): Long? {
-        return getNextElement(false, null, ::takeLong)
+        return getNextElement(false, null) { if (isValidInteger(it, Long.SIZE_BYTES)) takeLong(it) else null }
+    }
+
+    /**
+     * Decode the element as a primitive [ULong], or return the result of [default] if it cannot be decoded.
+     *
+     * @return decoded [ULong], or result of [default] if the element is not a valid [ULong].
+     * */
+    inline fun decodeULongOrElse(default: () -> ULong): ULong {
+        contract {
+            callsInPlace(default, InvocationKind.AT_MOST_ONCE)
+        }
+
+        val ret = decodeLongOrMinusOne()
+        return if (error == null) ret.toULong() else default()
+    }
+
+    /**
+     * Decode element as a primitive [ULong].
+     *
+     * @return decoded [ULong].
+     * @throws RlpDecoderException if element is not a valid [ULong].
+     * */
+    fun decodeULong(): ULong {
+        return decodeLong().toULong()
     }
 
     /**
@@ -434,6 +458,24 @@ class RlpDecoder(private val array: ByteArray) {
 
     private fun peekFlag(): Int {
         return array[position].toUByte().toInt()
+    }
+
+    /**
+     * Check that the integer of [size] bytes at [position] has at most [maxSize] bytes and no leading zeros, setting
+     * the [error] if not.
+     * */
+    private fun isValidInteger(size: Int, maxSize: Int = Int.MAX_VALUE): Boolean {
+        if (size > maxSize) {
+            this.error = "Integer too large at position $position: expected at most $maxSize bytes, got $size"
+            return false
+        }
+
+        if (size > 0 && array[position] == 0.toByte()) {
+            this.error = "Integer with leading zeros at position $position"
+            return false
+        }
+
+        return true
     }
 
     private fun takeBigInteger(size: Int): BigInteger {

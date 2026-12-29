@@ -70,6 +70,41 @@ class RlpEncoderTest : FunSpec({
                 val encoder = RlpEncoder(1)
                 encoder.encode(-1L)
             }
+            shouldThrow<IllegalArgumentException> {
+                RlpEncoder.sizeOf(-1L)
+            }
+        }
+    }
+
+    context("encode - ULong") {
+        listOf(
+            0UL to "80",
+            Long.MAX_VALUE.toULong() + 1UL to "888000000000000000",
+            ULong.MAX_VALUE to "88ffffffffffffffff",
+        ).forEach { (input, result) ->
+            test("$input") {
+                RlpEncoder().encode(input).toByteArray().toHexString() shouldBe result
+                RlpEncoder.sizeOf(input) shouldBe result.length / 2
+            }
+        }
+
+        test("same as BigInteger around every power of two") {
+            for (bit in 0 until ULong.SIZE_BITS) {
+                val power = 1UL shl bit
+                for (value in listOf(power - 1UL, power, power + 1UL)) {
+                    val big = BigInteger(value.toString())
+                    val encoded = RlpEncoder().encode(value).toByteArray()
+
+                    encoded.toHexString() shouldBe RlpEncoder().encode(big).toByteArray().toHexString()
+                    RlpEncoder.sizeOf(value) shouldBe encoded.size
+                    RlpDecoder(encoded).decodeULong() shouldBe value
+
+                    if (value <= Long.MAX_VALUE.toULong()) {
+                        RlpEncoder().encode(value.toLong()).toByteArray().toHexString() shouldBe encoded.toHexString()
+                        RlpEncoder.sizeOf(value.toLong()) shouldBe encoded.size
+                    }
+                }
+            }
         }
     }
 

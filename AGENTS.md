@@ -128,8 +128,8 @@ exist only on JVM and Android.
 ### ethers-rlp
 
 - Package `io.ethers.rlp`. Transitive through ethers-core. All targets.
-- `RlpEncoder` (`encode`, `encodeList`, `sizeOf`), `RlpDecoder` (`decodeLong`, `decodeByteArray`, `decodeListOrNull`,
-  non-throwing variants), and `RlpEncodable` / `RlpDecodable` for custom types.
+- `RlpEncoder` (`encode`, `encodeList`, `sizeOf`), `RlpDecoder` (`decodeLong`, `decodeULong`, `decodeByteArray`,
+  `decodeListOrNull`, non-throwing variants), and `RlpEncodable` / `RlpDecodable` for custom types.
 - Details: [README](ethers-rlp/README.md)
 
 ### ethers-ens
