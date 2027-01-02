@@ -4,6 +4,7 @@ import io.ethers.abi.AbiCodec
 import io.ethers.abi.AbiFunction
 import io.ethers.abi.AbiType
 import io.ethers.abi.error.ContractError
+import io.ethers.abi.error.DecodingError
 import io.ethers.core.FastHex
 import io.ethers.core.Kotlinx
 import io.ethers.core.Result
@@ -37,18 +38,55 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.jvm.JvmOverloads
 import io.ktor.client.HttpClient as KtorHttpClient
 
+/**
+ * Resolves ENS names, reverse records, text records and avatars.
+ *
+ * On Ethereum mainnet and Sepolia, names resolve through the
+ * [Universal Resolver](https://docs.ens.domains/resolvers/universal), which finds names of both ENSv1 and ENSv2. On other
+ * chains, and with a [registryAddress] other than the official registry of the chain, they resolve through the ENSv1
+ * registry at that address, unless a Universal Resolver is passed explicitly.
+ *
+ * @param registryAddress address of the ENSv1 registry.
+ * @param universalResolverAddress address of the Universal Resolver, for example on a mainnet fork with another chain id.
+ * It has to cover the names of [registryAddress], which is used if there is no contract at the address. Null to always
+ * resolve through the registry.
+ */
 class EnsResolver @JvmOverloads constructor(
     val provider: Middleware,
     private val registryAddress: Address,
+    universalResolverAddress: Address?,
     private val ccipLookupLimit: Int = 4,
     private val httpClient: KtorHttpClient = RpcClientConfig().client!!,
     private val cache: EnsNameCache = EnsNameCache(),
 ) {
     private val LOG = getLogger()
     private val registryContract = EnsRegistry(provider, registryAddress)
+
+    // null if names have to be resolved through the registry
+    private val universalResolver = universalResolverAddress?.let { UniversalResolver(provider, it) }
+
+    /**
+     * Uses the Universal Resolver if [registryAddress] is the official registry of a chain that has one.
+     */
+    @JvmOverloads
+    constructor(
+        provider: Middleware,
+        registryAddress: Address,
+        ccipLookupLimit: Int = 4,
+        httpClient: KtorHttpClient = RpcClientConfig().client!!,
+        cache: EnsNameCache = EnsNameCache(),
+    ) : this(
+        provider,
+        registryAddress,
+        getUniversalResolverAddress(provider.chainId).takeIf { registryAddress == getRegistryAddress(provider.chainId) },
+        ccipLookupLimit,
+        httpClient,
+        cache,
+    )
 
     @JvmOverloads
     constructor(
@@ -70,6 +108,8 @@ class EnsResolver @JvmOverloads constructor(
      * Additional support for:
      * - [Wildcard resolution](https://docs.ens.domains/ens-improvement-proposals/ensip-10-wildcard-resolution)
      * - [Offchain metadata](https://docs.ens.domains/ens-improvement-proposals/ensip-16-offchain-metadata)
+     *
+     * Through the Universal Resolver, a name that resolves to the zero address fails with [Error.UnknownEnsName].
      */
     fun resolveAddress(ensName: String): RpcRequest<Address, Error> = SuppliedRpcRequest {
         resolveAddressInternal(ensName)
@@ -81,7 +121,7 @@ class EnsResolver @JvmOverloads constructor(
         return resolveWithParameters(
             ensName,
             ExtendedResolver.FUNCTION_ADDR,
-        ).map { AbiCodec.decode(AbiType.Address, it.asByteArray()) }
+        ).andThen { decodeRecord(AbiType.Address, it) }
             .andThen { address ->
                 cache.put(ensName, address)
                 success(address)
@@ -99,9 +139,8 @@ class EnsResolver @JvmOverloads constructor(
         return resolveWithParameters(
             ensName,
             ExtendedResolver.FUNCTION_TEXT,
-            mutableListOf(key),
-            mutableListOf(AbiType.String),
-        ).map { AbiCodec.decode(AbiType.String, it.asByteArray()) }
+            listOf(key),
+        ).andThen { decodeRecord(AbiType.String, it) }
     }
 
     /**
@@ -112,10 +151,12 @@ class EnsResolver @JvmOverloads constructor(
     }
 
     private suspend fun resolveEnsNameInternal(address: Address): Result<String, Error> {
+        // Resolved in two steps, and not with `reverse` of the Universal Resolver, because that does not normalize the
+        // name before it verifies it, and so does not find a name that was set in another form.
         val resolvedName = resolveWithParameters(
             reverseAddressEnsName(address),
             ExtendedResolver.FUNCTION_NAME,
-        ).map { AbiCodec.decode(AbiType.String, it.asByteArray()) }
+        ).andThen { decodeRecord(AbiType.String, it) }
 
         if (resolvedName.isFailure()) return resolvedName
         val ensName = resolvedName.unwrap()
@@ -199,13 +240,12 @@ class EnsResolver @JvmOverloads constructor(
 
     /**
      * Resolves [ensName] with provided [abiFunction] (eg. addr(bytes32), text(bytes32,string), name(bytes32), ...)
-     * and corresponding parameters and parameter types.
+     * and the parameters that follow the name hash.
      */
     private suspend fun resolveWithParameters(
         ensName: String,
         abiFunction: AbiFunction,
-        parameters: MutableList<Any> = mutableListOf(),
-        paramTypes: MutableList<AbiType<*>> = mutableListOf(),
+        parameters: List<Any> = emptyList(),
     ): Result<Bytes, Error> {
         // Check that ens name is valid
         if (ensName.isBlank() || (ensName.trim().length == 1 && ensName.contains("."))) {
@@ -216,6 +256,171 @@ class EnsResolver @JvmOverloads constructor(
             return failure(Error.Normalisation(it))
         }
 
+        // nodehash is the first parameter in all resolutions
+        val call = abiFunction.encodeCall(listOf(Bytes(nameHash)) + parameters)
+
+        if (universalResolver != null) {
+            resolveWithUniversalResolver(universalResolver, ensName, nameHash, abiFunction, call)?.let { return it }
+        }
+
+        return resolveWithRegistry(ensName, nameHash, abiFunction, call)
+    }
+
+    /**
+     * Resolves [ensName] by executing [call] of [abiFunction] through the Universal Resolver. Returns null if it is not
+     * deployed, which is the case on a fork of a block before its deployment.
+     */
+    private suspend fun resolveWithUniversalResolver(
+        contract: UniversalResolver,
+        ensName: String,
+        nameHash: ByteArray,
+        abiFunction: AbiFunction,
+        call: Bytes,
+    ): Result<Bytes, Error>? {
+        val dnsName = runCatching { NameHash.dnsEncode(ensName, NameHash.MAX_ENS_LABEL_LENGTH_BYTES) }
+            .unwrapOrReturn { return failure(Error.Normalisation(it)) }
+
+        val selector = abiFunction.selector.toString()
+        val response = callUniversalResolver(contract, dnsName, call) ?: return null
+        val resolved = response.unwrapOrReturn { error ->
+            return when (error) {
+                is Error -> failure(error)
+                is UniversalResolver.ResolverNotFound -> failure(Error.UnknownResolver)
+                is UniversalResolver.ResolverNotContract -> failure(Error.UnsupportedSelector(error.resolver, selector))
+                is UniversalResolver.UnsupportedResolverProfile -> {
+                    val resolver = contract.findResolver(dnsName).call(BlockId.LATEST).send()
+                        .map { it.resolver }
+                        .unwrapElse(contract.address)
+                    failure(Error.UnsupportedSelector(getUnderlyingResolver(resolver, dnsName), selector))
+                }
+
+                is UniversalResolver.HttpError -> failure(
+                    Error.CcipCallFailed("Received status code: ${error.status} during CCIP call (error: ${error._message})", null),
+                )
+
+                is UniversalResolver.ResolverError -> {
+                    if (ExtendedResolver.UnreachableName.decodeOrNull(error.errorData) != null) {
+                        resolveUnreachable(ensName, nameHash, abiFunction)
+                    } else {
+                        val cause = ContractError.getOrNull(error.errorData) ?: error
+                        failure(Error.FailedToResolve("Resolver of ens name: $ensName returned an error.", cause))
+                    }
+                }
+
+                else -> failure(Error.FailedToResolve("Failed to resolve ens name: $ensName with the Universal Resolver.", error))
+            }
+        }
+
+        // the resolver has no function for the selector, and its fallback function does not revert
+        if (resolved.result.isEmpty) {
+            return failure(Error.UnsupportedSelector(getUnderlyingResolver(resolved.resolver, dnsName), selector))
+        }
+
+        if (abiFunction.selector == ExtendedResolver.FUNCTION_ADDR.selector) {
+            val address = decodeRecord(AbiType.Address, resolved.result)
+            if (address.unwrapOrNull() == Address.ZERO) {
+                return failure(
+                    Error.UnknownEnsName(
+                        getUnderlyingResolver(resolved.resolver, dnsName),
+                        FastHex.encodeWithPrefix(nameHash),
+                    ),
+                )
+            }
+        }
+
+        return success(resolved.result)
+    }
+
+    /**
+     * Execute [call] for [dnsName] through the Universal Resolver. Returns null if it is not deployed.
+     *
+     * The error is an [Error] if offchain resolution failed, a [UniversalResolver.Error] if the contract reverted with
+     * one, and an [RpcError] otherwise.
+     */
+    private suspend fun callUniversalResolver(
+        contract: UniversalResolver,
+        dnsName: Bytes,
+        call: Bytes,
+    ): Result<UniversalResolver.ResolveResult, ThrowableError>? {
+        val resolveCall = CallRequest {
+            to = contract.address
+            data = UniversalResolver.FUNCTION_RESOLVE.encodeCall(listOf(dnsName, call))
+        }
+
+        val initialResponse = provider.call(resolveCall, BlockId.LATEST).send()
+        val lookup = initialResponse.unwrapErrorOrNull()?.revertDataOrNull()?.let { ExtendedResolver.OffchainLookup.decodeOrNull(it) }
+        val response: Result<Bytes, ThrowableError> = when (lookup) {
+            null -> initialResponse
+            else -> resolveOffchain(lookup, contract.address, ccipLookupLimit)
+        }
+
+        val data = response.unwrapOrReturn { error ->
+            val revert = if (error is Error.CcipCallbackFailed) error.error else error as? RpcError
+            return failure(revert?.revertDataOrNull()?.let { UniversalResolver.decodeErrorOrNull(it) } ?: error)
+        }
+
+        // a call to an address without code succeeds with no data
+        if (data.isEmpty) return null
+
+        return runCatching {
+            val decoded = UniversalResolver.FUNCTION_RESOLVE.decodeResponse(data)
+            UniversalResolver.ResolveResult(decoded[0] as Bytes, decoded[1] as Address)
+        }.fold(
+            { success(it) },
+            { failure(Error.FailedToResolve("Invalid response of the Universal Resolver.", DecodingError(data, "Unable to decode result", it as? Exception))) },
+        )
+    }
+
+    /**
+     * Names which are not migrated to ENSv2 are resolved by a resolver that calls the ENSv1 one. Returns the latter, or
+     * [resolver] if it does not call another one.
+     */
+    private suspend fun getUnderlyingResolver(resolver: Address, dnsName: Bytes): Address {
+        val underlying = ExtendedResolver(provider, resolver).getResolver(dnsName).call(BlockId.LATEST).send()
+            .map { it.resolver }
+            .unwrapElse(Address.ZERO)
+        return if (underlying == Address.ZERO) resolver else underlying
+    }
+
+    /**
+     * Result for an [ensName] of ENSv1 that no resolver is responsible for: it does not have its own, and the resolver of
+     * its closest parent does not support wildcards. Such a name has no records.
+     */
+    private suspend fun resolveUnreachable(
+        ensName: String,
+        nameHash: ByteArray,
+        abiFunction: AbiFunction,
+    ): Result<Bytes, Error> {
+        val resolver = getOnchainResolverAddress(ensName).unwrapOrReturn { return failure(it) }
+
+        return when {
+            // the name has its own resolver, so it is unreachable because there is no contract at the address
+            resolver.ensName == ensName -> failure(Error.UnsupportedSelector(resolver.address, abiFunction.selector.toString()))
+
+            abiFunction.selector == ExtendedResolver.FUNCTION_ADDR.selector ->
+                failure(Error.UnknownEnsName(resolver.address, FastHex.encodeWithPrefix(nameHash)))
+
+            // all other records are strings
+            else -> success(Bytes(AbiCodec.encode(AbiType.String, "")))
+        }
+    }
+
+    private fun <T : Any> decodeRecord(type: AbiType<T>, data: Bytes): Result<T, Error> {
+        return runCatching { AbiCodec.decode(type, data.asByteArray()) }.fold(
+            { success(it) },
+            { failure(Error.FailedToResolve("Resolver returned an invalid record.", DecodingError(data, "Unable to decode result", it as? Exception))) },
+        )
+    }
+
+    /**
+     * Resolves [ensName] by executing [call] of [abiFunction] on the resolver found in the ENSv1 registry.
+     */
+    private suspend fun resolveWithRegistry(
+        ensName: String,
+        nameHash: ByteArray,
+        abiFunction: AbiFunction,
+        call: Bytes,
+    ): Result<Bytes, Error> {
         val resolverResponse = getOnchainResolver(ensName)
         if (resolverResponse.isFailure()) return resolverResponse
 
@@ -224,17 +429,12 @@ class EnsResolver @JvmOverloads constructor(
         val resolver = resolverResponse.unwrap()
         val supportsWildcard =
             resolver.supportsInterface(ENSIP_10_INTERFACE_ID).call(BlockId.LATEST).send()
-
-        // add nodehash as first parameter, because it is present in all resolutions
-        parameters.add(0, Bytes(nameHash))
-        paramTypes.add(0, AbiType.FixedBytes(32))
         if (supportsWildcard.unwrapElse(false)) {
             val dnsEncoded = runCatching { NameHash.dnsEncode(ensName) }.unwrapOrReturn {
                 return failure(Error.Normalisation(it))
             }
-            val encodedParams = abiFunction.encodeCall(parameters)
 
-            val resolveResult = resolver.resolve(dnsEncoded, encodedParams)
+            val resolveResult = resolver.resolve(dnsEncoded, call)
                 .call(BlockId.LATEST)
                 .send()
 
@@ -254,9 +454,9 @@ class EnsResolver @JvmOverloads constructor(
                 // result is OffchainLookup error
                 resolveOffchain(
                     resolveLookupRevert,
-                    resolver,
+                    resolver.address,
                     ccipLookupLimit,
-                )
+                ).andThen { decodeRecord(AbiType.Bytes, it) }
             }
         } else {
             // Simple ENS name resolution: resolve by calling corresponding resolving function
@@ -275,17 +475,10 @@ class EnsResolver @JvmOverloads constructor(
                 )
             }
 
-            // create callback for corresponding function selector
-            val callbackData = AbiCodec.encodeWithPrefix(
-                abiFunction.selector,
-                paramTypes,
-                parameters,
-            )
-
             return provider.call(
                 CallRequest {
                     to = resolver.address
-                    data = Bytes(callbackData)
+                    data = call
                 },
                 BlockId.LATEST,
             )
@@ -316,13 +509,18 @@ class EnsResolver @JvmOverloads constructor(
      * Get [ExtendedResolver] for [ensName] using [EnsRegistry] of current chain.
      */
     private suspend fun getOnchainResolver(ensName: String): Result<ExtendedResolver, Error> {
-        return getOnchainResolverAddress(ensName).map { ExtendedResolver(provider, it) }
+        return getOnchainResolverAddress(ensName).map { ExtendedResolver(provider, it.address) }
     }
 
     /**
-     * Get resolver address for [ensName] from [EnsRegistry].
+     * Resolver [address] found in [EnsRegistry], which is set on [ensName].
      */
-    private suspend fun getOnchainResolverAddress(ensName: String): Result<Address, Error> {
+    private class RegistryResolver(val ensName: String, val address: Address)
+
+    /**
+     * Get resolver for [ensName], or for its closest parent that has one, from [EnsRegistry].
+     */
+    private suspend fun getOnchainResolverAddress(ensName: String): Result<RegistryResolver, Error> {
         if (ensName.isEmpty()) {
             return failure(Error.UnknownResolver)
         }
@@ -338,7 +536,7 @@ class EnsResolver @JvmOverloads constructor(
                     FastHex.encodeWithPrefix(nameHash),
                 )
             }
-            .andThen { if (it == Address.ZERO) failure(Error.UnknownResolver) else success(it) }
+            .andThen { if (it == Address.ZERO) failure(Error.UnknownResolver) else success(RegistryResolver(ensName, it)) }
             .send()
 
         if (address.unwrapErrorOrNull()?.asTypeOrNull<Error.UnknownResolver>() != null) {
@@ -349,52 +547,95 @@ class EnsResolver @JvmOverloads constructor(
     }
 
     /**
-     * If result of resolver.resolve() call is [ExtendedResolver.OffchainLookup] error, try to resolve the name using
-     * [ERC-3668: CCIP offchain data retrieval](https://eips.ethereum.org/EIPS/eip-3668)
+     * If a call to [contract] reverts with [ExtendedResolver.OffchainLookup], complete it using
+     * [ERC-3668: CCIP offchain data retrieval](https://eips.ethereum.org/EIPS/eip-3668). Returns what the call would
+     * have returned.
      */
     private suspend fun resolveOffchain(
         revert: ExtendedResolver.OffchainLookup,
-        resolver: ExtendedResolver,
+        contract: Address,
         lookupLimit: Int,
     ): Result<Bytes, Error> {
-        // OffchainLookup.sender has to be resolver address
-        if (revert.sender != resolver.address) return failure(Error.NestedOffchainLookup)
+        // OffchainLookup.sender has to be the called contract
+        if (revert.sender != contract) return failure(Error.NestedOffchainLookup)
         if (revert.callData.isEmpty) return failure(Error.CcipRevertDataInvalid("Calldata is empty!"))
 
         // get gateway result by trying urls one by one and passing sender and data returned by OffchainLookup error
-        val gatewayResult = httpCall(revert.urls, revert.sender, revert.callData).unwrapOrReturn {
-            return failure(it)
+        var gatewayError: Error? = null
+        val gatewayResult = if (BatchGateway.LOCAL_URL in revert.urls) {
+            val batch = executeBatch(revert.callData, MAX_NESTED_BATCHES).unwrapOrReturn { return failure(it.error) }
+            gatewayError = batch.error
+            batch.response
+        } else {
+            httpCall(revert.urls, revert.sender, revert.callData).unwrapOrReturn { return failure(it.error) }
         }
 
-        // call resolver.callbackFunction(gatewayResult, extraData). If this call is CCIP, repeat the procedure.
+        // call contract.callbackFunction(gatewayResult, extraData). If this call is CCIP, repeat the procedure.
         val callbackData = AbiCodec.encodeWithPrefix(
             revert.callbackFunction,
             CALLBACK_FUNCTION_PARAM_TYPES,
             listOf(gatewayResult, revert.extraData),
         )
 
-        // dynamic bytes
         val callbackResult = provider.call(
             CallRequest {
-                to = resolver.address
+                to = contract
                 data = Bytes(callbackData)
             },
             BlockId.LATEST,
-        ).send().unwrapOrReturn {
-            return failure(Error.CcipCallbackFailed(it))
+        ).send()
+        val error = callbackResult.unwrapErrorOrNull() ?: return success(callbackResult.unwrap())
+
+        // If callback reverts with OffchainLookup error, resolve using recursive CCIP calls
+        val lookup = error.revertDataOrNull()?.let { ExtendedResolver.OffchainLookup.decodeOrNull(it) }
+        return when {
+            lookup != null && lookupLimit <= 0 -> failure(Error.CcipLookupLimit)
+            lookup != null -> resolveOffchain(lookup, contract, lookupLimit - 1)
+            // the contract could not continue without the response of the gateway, so report why there is none
+            else -> failure(gatewayError ?: Error.CcipCallbackFailed(error))
+        }
+    }
+
+    /**
+     * Response for a batch of CCIP-Read requests, with the [error] of the first one that failed.
+     */
+    private class BatchResponse(val response: Bytes, val error: Error?)
+
+    private class GatewayFailure(val error: Error, val httpStatus: Int? = null)
+
+    /**
+     * Execute a batch of CCIP-Read requests, as per [ENSIP-21](https://docs.ens.domains/ensip/21). A failed request does
+     * not fail the batch, because the contract that created it decides what to do. A request can be a batch too,
+     * [depthLimit] is the number of batches that can be nested.
+     */
+    private suspend fun executeBatch(callData: Bytes, depthLimit: Int): Result<BatchResponse, GatewayFailure> {
+        val requests = runCatching { BatchGateway.decodeQuery(callData) }.unwrapOrReturn {
+            return failure(GatewayFailure(Error.CcipRevertDataInvalid("Batch gateway calldata is invalid: ${it.message}")))
         }
 
-        // If callbackResult is OffchainLookup error, resolve using recursive CCIP calls
-        val callbackLookupRevert = ExtendedResolver.OffchainLookup.decodeOrNull(callbackResult)
-        if (callbackLookupRevert != null) {
-            if (lookupLimit <= 0) return failure(Error.CcipLookupLimit)
+        var firstError: Error? = null
+        val failures = ArrayList<Boolean>(requests.size)
+        val responses = ArrayList<Bytes>(requests.size)
+        for (request in requests) {
+            val result = when {
+                BatchGateway.LOCAL_URL !in request.urls -> httpCall(request.urls, request.sender, request.data)
+                depthLimit <= 0 -> failure(GatewayFailure(Error.CcipLookupLimit))
+                else -> executeBatch(request.data, depthLimit - 1).map { batch ->
+                    if (firstError == null) firstError = batch.error
+                    batch.response
+                }
+            }
 
-            return resolveOffchain(callbackLookupRevert, resolver, lookupLimit - 1)
-        } else {
-            // callbackResult is resolved ENS name. Decode dynamic bytes to address
-            val resolvedDecoded = AbiCodec.decode(AbiType.Bytes, callbackResult.asByteArray())
-            return success(resolvedDecoded)
+            failures.add(result.isFailure())
+            responses.add(
+                result.unwrapOrElse { failure ->
+                    if (firstError == null) firstError = failure.error
+                    BatchGateway.encodeFailure(failure.httpStatus, failure.error.message ?: failure.error.toString())
+                },
+            )
         }
+
+        return success(BatchResponse(BatchGateway.encodeResponse(failures, responses), firstError))
     }
 
     /**
@@ -409,16 +650,14 @@ class EnsResolver @JvmOverloads constructor(
         urls: List<String>,
         sender: Address,
         calldata: Bytes,
-    ): Result<Bytes, Error> {
+    ): Result<Bytes, GatewayFailure> {
         if (urls.isEmpty()) return failure(
-            Error.CcipCallFailed(
-                "No urls to resolve ens name!",
-                null,
-            ),
+            GatewayFailure(Error.CcipCallFailed("No urls to resolve ens name!", null)),
         )
 
+        var lastStatus: Int? = null
         for (url in urls) {
-            if (!url.contains("{sender}")) continue
+            if (!url.startsWith("https://") && !url.startsWith("http://")) continue
 
             var href = url.replace("{sender}", sender.toString())
 
@@ -437,17 +676,18 @@ class EnsResolver @JvmOverloads constructor(
                         setBody(body)
                     }
                 }
+                lastStatus = response.status.value
                 handleCcipResponse(response, href) ?: continue
             } catch (e: Exception) {
                 LOG.err(e) { e.message ?: "" }
-                failure(Error.CcipCallFailed("Unknown error", e))
+                failure(GatewayFailure(Error.CcipCallFailed("Unknown error", e)))
             }
         }
 
         return failure(
-            Error.CcipCallFailed(
-                "All urls are invalid or got server response 5xx",
-                null,
+            GatewayFailure(
+                Error.CcipCallFailed("All urls are invalid or got server response 5xx", null),
+                lastStatus,
             ),
         )
     }
@@ -461,7 +701,7 @@ class EnsResolver @JvmOverloads constructor(
     private suspend fun handleCcipResponse(
         response: HttpResponse,
         url: String,
-    ): Result<Bytes, Error>? {
+    ): Result<Bytes, GatewayFailure>? {
         val code = response.status.value
         if (code in 200..299) {
             val text = response.bodyAsText()
@@ -474,7 +714,7 @@ class EnsResolver @JvmOverloads constructor(
             val msg =
                 "Received status code: $code during CCIP call (url: $url, error: ${response.status.description})"
             LOG.err { msg }
-            failure(Error.CcipCallFailed(msg, null))
+            failure(GatewayFailure(Error.CcipCallFailed(msg, null), code))
         } else {
             LOG.wrn { "500 error during CCIP call: url: $url, error: ${response.status.description}" }
             null
@@ -653,6 +893,38 @@ class EnsResolver @JvmOverloads constructor(
      * Get avatar URI text record from [address].
      */
     private suspend fun getAvatarUri(address: Address): Result<String, Error> {
+        if (universalResolver == null) return getAvatarUriWithRegistry(address)
+
+        val reverseAddr = reverseAddressEnsName(address)
+        val nameHash = Bytes(NameHash.nameHash(reverseAddr))
+
+        // Try to get avatar via text() for reverse address ENS. Most reverse resolvers only have a name, so an error is
+        // expected.
+        val textCall = ExtendedResolver.FUNCTION_TEXT.encodeCall(listOf(nameHash, "avatar"))
+        val textRes = callUniversalResolver(universalResolver, NameHash.dnsEncode(reverseAddr), textCall)
+            ?: return getAvatarUriWithRegistry(address)
+
+        if (textRes.unwrapErrorOrNull() is UniversalResolver.ResolverNotFound) return failure(Error.UnknownResolver)
+
+        val uri = textRes.unwrapOrNull()?.let { decodeRecord(AbiType.String, it.result).unwrapOrNull() }
+        if (!uri.isNullOrEmpty()) return success(uri)
+
+        // If text() is unsuccessful, reverse resolve address to ENS name, validate its ownership and forward resolve to avatar
+        val ensName = resolveWithParameters(reverseAddr, ExtendedResolver.FUNCTION_NAME)
+            .andThen { decodeRecord(AbiType.String, it) }
+            .unwrapOrReturn { return failure(it) }
+
+        if (ensName.isEmpty()) {
+            return failure(Error.FailedToResolve("Failed to resolve ens name for address: $address"))
+        }
+
+        return getAvatarUriOfPrimaryName(ensName, address)
+    }
+
+    /**
+     * Get avatar URI text record from [address], with the reverse resolver found in the ENSv1 registry.
+     */
+    private suspend fun getAvatarUriWithRegistry(address: Address): Result<String, Error> {
         // Build reverse address ENS
         val reverseAddr = reverseAddressEnsName(address)
 
@@ -683,23 +955,29 @@ class EnsResolver @JvmOverloads constructor(
                 }
             if (nameRes.isFailure()) return nameRes
 
-            // Validate ENS name by "resolving the returned name and calling addr on the resolver, checking it matches the original Ethereum address"
-            val ensName = nameRes.unwrap()
-            val resolvedRes = resolveAddressInternal(ensName)
-            if (resolvedRes.isFailure()) return failure(resolvedRes.unwrapError())
-
-            val resolved = resolvedRes.unwrap()
-            if (resolved != address) {
-                return failure(
-                    Error.IncorrectOwner("ENS name: $ensName resolves to: $resolved which is not equal to original address: $address"),
-                )
-            }
-
-            // Forward resolve avatar
-            return getAvatarUri(ensName)
+            return getAvatarUriOfPrimaryName(nameRes.unwrap(), address)
         }
 
         return uriRes
+    }
+
+    /**
+     * Get avatar URI text record from [ensName], the primary name of [address].
+     */
+    private suspend fun getAvatarUriOfPrimaryName(ensName: String, address: Address): Result<String, Error> {
+        // Validate ENS name by "resolving the returned name and calling addr on the resolver, checking it matches the original Ethereum address"
+        val resolvedRes = resolveAddressInternal(ensName)
+        if (resolvedRes.isFailure()) return failure(resolvedRes.unwrapError())
+
+        val resolved = resolvedRes.unwrap()
+        if (resolved != address) {
+            return failure(
+                Error.IncorrectOwner("ENS name: $ensName resolves to: $resolved which is not equal to original address: $address"),
+            )
+        }
+
+        // Forward resolve avatar
+        return getAvatarUri(ensName)
     }
 
     /**
@@ -739,7 +1017,7 @@ class EnsResolver @JvmOverloads constructor(
         // Errors when getting resolver address
 
         /**
-         * Error on getting resolver address from registry
+         * Error on getting resolver address from the ENSv1 registry
          */
         data class ResolvingResolver(
             val registryAddress: Address,
@@ -750,7 +1028,7 @@ class EnsResolver @JvmOverloads constructor(
         }
 
         /**
-         * No on-chain ENS resolver contract is registered for the given nameHash in the registry.
+         * No ENS resolver contract is registered for the name or any of its parents.
          */
         data object UnknownResolver : Error()
 
@@ -878,6 +1156,7 @@ class EnsResolver @JvmOverloads constructor(
 
     companion object {
         private val ENSIP_10_INTERFACE_ID = Bytes("0x9061b923")
+        private const val MAX_NESTED_BATCHES = 4
         private val CALLBACK_FUNCTION_PARAM_TYPES = listOf(AbiType.Bytes, AbiType.Bytes)
         private const val ENS_DOMAIN_REVERSE_REGISTER = "addr.reverse"
         private const val IPFS_GATEWAY = "https://ipfs.io/ipfs/"
@@ -899,9 +1178,27 @@ class EnsResolver @JvmOverloads constructor(
             }
         }
 
+        private val UNIVERSAL_RESOLVER_ADDR = Address("0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe")
+
+        // https://docs.ens.domains/learn/deployments - a proxy, so the address stays the same when it is upgraded
+        private fun getUniversalResolverAddress(chainId: Long): Address? {
+            return when (chainId) {
+                1L, 11155111L -> UNIVERSAL_RESOLVER_ADDR
+                else -> null
+            }
+        }
+
         private fun getRegistryAddressOrThrow(chainId: Long): Address {
             return getRegistryAddress(chainId)
                 ?: throw IllegalArgumentException("No registry address found for chain id: $chainId")
+        }
+
+        /**
+         * Data a contract call reverted with.
+         */
+        private fun RpcError.revertDataOrNull(): Bytes? {
+            val hex = (data as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+            return if (FastHex.isValidHex(hex)) Bytes(hex) else null
         }
 
         private fun getParent(name: String): String {

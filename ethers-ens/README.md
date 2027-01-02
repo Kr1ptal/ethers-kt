@@ -8,8 +8,13 @@ ethers-providers and ethers-abi, which it brings in transitively.
 
 ## Features
 
+- **ENSv1 and ENSv2 names**: on Ethereum mainnet and Sepolia, every lookup goes through the
+  [Universal Resolver](https://docs.ens.domains/resolvers/universal), so names resolve whether or not they are
+  [migrated to ENSv2](https://docs.ens.domains/ensv2/migration).
 - **Forward resolution**: `EnsResolver.resolveAddress(name)`, with wildcard resolution and CCIP-Read offchain lookups
-  (nested lookups are limited by the `ccipLookupLimit` constructor argument, default 4).
+  (nested lookups are limited by the `ccipLookupLimit` constructor argument, default 4). Batched lookups
+  ([ENSIP-21](https://docs.ens.domains/ensip/21)) are executed locally, so requests go straight to the gateways of the
+  name.
 - **Reverse resolution**: `EnsResolver.resolveEnsName(address)`, verified by resolving the name forward again.
 - **Text records**: `EnsResolver.resolveText(name, key)`.
 - **Avatars** (ENSIP-12): `EnsResolver.resolveAvatar(name)` / `resolveAvatar(address)` return a URL; `https` and `data`
@@ -28,10 +33,42 @@ ethers-providers and ethers-abi, which it brings in transitively.
 - **Name normalization and hashing**: `EnsNormalize.normalize(name)` (ENSIP-15, package `io.ethers.ens.normalize`,
   throwing `InvalidLabelException` on an invalid name), `NameHash.nameHash(name)` and
   `NameHash.dnsEncode(name)`.
-- **Contract bindings**: generated wrappers `EnsRegistry`, `ExtendedResolver` (incl. the `OffchainLookup` error),
-  `ERC721` and `ERC1155`, usable directly.
-- **Networks**: the registry address is built in for Ethereum mainnet, Sepolia, Goerli, Rinkeby and Ropsten, picked by
-  the provider's chain id. On other chains pass `registryAddress` to the `EnsResolver` constructor.
+- **Contract bindings**: generated wrappers `UniversalResolver`, `EnsRegistry`, `ExtendedResolver` (incl. the
+  `OffchainLookup` error), `ERC721` and `ERC1155`, usable directly.
+- **Networks**: Ethereum mainnet, Sepolia, Goerli, Rinkeby and Ropsten are built in, picked by the provider's chain id.
+  On other chains pass the address of an ENSv1 registry as `registryAddress` to the `EnsResolver` constructor.
+
+## How names are resolved
+
+| Chain and registry                              | Resolved through                           |
+|-------------------------------------------------|--------------------------------------------|
+| Mainnet or Sepolia, with the official registry  | Universal Resolver (ENSv1 and ENSv2 names) |
+| Any other chain, or a custom `registryAddress`  | The ENSv1 registry at that address         |
+| Any chain, with `universalResolverAddress` passed | The Universal Resolver at that address     |
+
+Pass `universalResolverAddress` on a mainnet fork with another chain id, or for your own ENS deployment:
+
+```kotlin
+val ens = EnsResolver(
+    provider,
+    registryAddress = Address("0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"),
+    universalResolverAddress = Address("0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe"),
+)
+```
+
+If there is no contract at the address of the Universal Resolver, e.g. on a fork of a block from before it was deployed,
+the registry is used instead. Pass `null` to always use the registry.
+
+The Universal Resolver needs one node call for an address or a text record, two for an offchain record, and two for a
+reverse lookup.
+
+These failures describe a name without the requested record:
+
+- `UnknownResolver`: neither the name nor a parent with wildcard support has a resolver, e.g. because the name is not
+  registered.
+- `UnknownEnsName`: the name has a resolver, but no address. `resolveAddress` never returns the zero address through the
+  Universal Resolver. A missing text record is an empty string.
+- `UnsupportedSelector`: the resolver does not support this kind of record.
 
 ## Two entry points
 
@@ -88,6 +125,9 @@ val result = ensProvider
 
 - [EnsResolverIntegrationTest.kt](src/jvmSharedTest/kotlin/io/ethers/ens/EnsResolverIntegrationTest.kt): resolution,
   text records, avatars and offchain names against mainnet.
+- [EnsResolverUniversalResolverTest.kt](src/commonTest/kotlin/io/ethers/ens/EnsResolverUniversalResolverTest.kt),
+  [EnsResolverRegistryTest.kt](src/commonTest/kotlin/io/ethers/ens/EnsResolverRegistryTest.kt): what is sent to the
+  Universal Resolver, its errors, batched offchain lookups, and when the registry is used instead.
 - [EnsMiddlewareTest.kt](src/commonTest/kotlin/io/ethers/ens/EnsMiddlewareTest.kt),
   [EnsMiddlewareBatchTest.kt](src/commonTest/kotlin/io/ethers/ens/EnsMiddlewareBatchTest.kt): `EnsMiddleware`, incl.
   `callMany` / `traceCallMany`.

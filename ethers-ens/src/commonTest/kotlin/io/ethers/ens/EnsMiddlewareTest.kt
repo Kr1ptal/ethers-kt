@@ -57,8 +57,8 @@ class EnsMiddlewareTest : FunSpec({
     }
 
     test("a resolution failure surfaces as an RpcError that keeps the ENS error as its cause") {
-        // registry returns the zero address, so no resolver is registered for the name
-        val client = FakeJsonRpcClient().enqueue("eth_call", "\"${abiWord(Address.ZERO)}\"")
+        // no names are served, so no resolver is registered for the name
+        val client = FakeJsonRpcClient().serveEnsNames(RESOLVER)
         val middleware = EnsMiddleware(Provider(client, 1L))
 
         val result = middleware.call(EnsCallRequest("nonexistent.eth"), BlockId.LATEST).send()

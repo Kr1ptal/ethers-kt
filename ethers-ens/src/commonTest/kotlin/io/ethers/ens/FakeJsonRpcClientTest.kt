@@ -42,6 +42,6 @@ class FakeJsonRpcClientTest : FunSpec({
         val ens = EnsResolver(Provider(client, 1L))
 
         ens.resolveAddress("vitalik.eth").send().unwrap() shouldBe resolved
-        client.requests.size shouldBe 4
+        client.requests.size shouldBe 1
     }
 })

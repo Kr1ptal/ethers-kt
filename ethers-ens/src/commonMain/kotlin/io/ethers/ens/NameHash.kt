@@ -28,20 +28,28 @@ object NameHash {
     private const val MAX_LABEL_LENGTH_BYTES = 63
 
     /**
+     * Maximum length of a single label in the DNS encoding used by ENS contracts, in bytes. They do not support
+     * compression pointers, so a label can use the whole range of the length byte.
+     * */
+    internal const val MAX_ENS_LABEL_LENGTH_BYTES = 255
+
+    /**
      * Encode Dns name. Reference implementation
      * https://github.com/ethers-io/ethers.js/blob/fc1e006575d59792fa97b4efb9ea2f8cca1944cf/packages/hash/src.ts/namehash.ts#L49
      *
      * @throws IllegalArgumentException if any label exceeds [MAX_LABEL_LENGTH_BYTES] once UTF-8 encoded.
      */
-    fun dnsEncode(name: String): Bytes {
+    fun dnsEncode(name: String): Bytes = dnsEncode(name, MAX_LABEL_LENGTH_BYTES)
+
+    internal fun dnsEncode(name: String, maxLabelLength: Int): Bytes {
         val parts = name.split(".")
         val encoded = Array(parts.size) { i ->
             val bytes = EnsNormalize.normalize(parts[i]).encodeToByteArray()
 
             // checked in bytes, not characters - a label can be short enough as a string while still being too long
             // once encoded (e.g. 32x "é" is 32 chars but 64 bytes)
-            require(bytes.size <= MAX_LABEL_LENGTH_BYTES) {
-                "DNS label exceeds $MAX_LABEL_LENGTH_BYTES bytes: ${bytes.size}"
+            require(bytes.size <= maxLabelLength) {
+                "DNS label exceeds $maxLabelLength bytes: ${bytes.size}"
             }
 
             bytes

@@ -52,6 +52,15 @@ interface ExtendedResolver {
      */
     function supportsInterface(bytes4 interfaceId) external view returns (bool);
 
-    error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData);
-}
+    /**
+     * Fetch the underlying resolver of a name, for resolvers that call other resolvers (ICompositeResolver).
+     * https://github.com/ensdomains/ens-contracts/blob/staging/contracts/resolvers/profiles/ICompositeResolver.sol
+     */
+    function getResolver(bytes calldata name) external view returns (address resolver, bool offchain);
 
+    error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData);
+
+    // Raised by resolvers that call other resolvers, when `name` has no resolver of its own and no wildcard resolver.
+    // https://github.com/ensdomains/ens-contracts/blob/staging/contracts/universalResolver/ResolverCaller.sol
+    error UnreachableName(bytes name);
+}

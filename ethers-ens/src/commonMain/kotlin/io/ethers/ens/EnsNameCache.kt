@@ -11,7 +11,7 @@ import kotlin.time.TimeSource
 /**
  * A cache of ENS name to [Address] resolutions, used by [EnsResolver].
  *
- * Resolving one name costs multiple round trips (registry lookup, interface probes, and the resolution itself),
+ * Resolving one name costs at least one round trip, and more for an offchain name or without the Universal Resolver,
  * while ENS records change rarely, so caching for a short window removes almost all of that traffic.
  *
  * The default implementation is [TtlEnsNameCache]. Implement this interface to back the cache with something

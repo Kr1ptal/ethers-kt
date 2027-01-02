@@ -140,7 +140,9 @@ exist only on JVM and Android.
 - `EnsMiddleware`: accepts `EnsCallRequest` in `call`, `estimateGas`, `createAccessList`,
   `fillTransaction`, `traceCall`, `callMany`, `traceCallMany`.
 - `EnsNameCache` / `TtlEnsNameCache`, `EnsNormalize.normalize` (ENSIP-15), `NameHash.nameHash`, `NameHash.dnsEncode`.
-- Registry address built in for Ethereum mainnet and testnets; other chains pass `registryAddress`.
+- Mainnet and Sepolia resolve through the Universal Resolver (ENSv1 and ENSv2 names); other chains, or a custom
+  `registryAddress`, through the ENSv1 registry, unless `universalResolverAddress` is passed. Registry address built in
+  for Ethereum mainnet and testnets.
 - Details: [README](ethers-ens/README.md)
 
 ### ethers-abigen-plugin

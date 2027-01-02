@@ -7,6 +7,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.datatest.withData
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+
 // NOTE: this suite makes live calls against a public mainnet endpoint, so it lives in jvmSharedTest rather than
 // commonTest - it is an integration test, not a unit test, and should not run on every target.
 private const val MAINNET_HTTP_RPC = "https://ethereum-rpc.publicnode.com"
@@ -25,6 +26,21 @@ class EnsResolverIntegrationTest : FunSpec({
     context("Init provider and resolver") {
         val ensResolver = Provider.builder(MAINNET_HTTP_RPC).build().map(::EnsResolver).unwrap()
 
+        // Names of integration-tests.eth and the other names marked "ENS test case" are maintained by ENS for tests of
+        // libraries: https://github.com/ensdomains/resolution-tests/blob/main/test-cases.json
+        context("ENSv2 readiness") {
+            // https://docs.ens.domains/web/ensv2-readiness - 0x1111... if not resolved through the Universal Resolver
+            test("Address") {
+                ensResolver.resolveAddress("ur.integration-tests.eth").send().unwrap() shouldBe
+                    Address("0x2222222222222222222222222222222222222222")
+            }
+
+            test("Reverse resolution") {
+                ensResolver.resolveEnsName(Address("0x3AF5CFc7C7f29Da9d7758339b8eaB6a78550Cbed")).send().unwrap() shouldBe
+                    "ur-reverse.integration-tests.eth"
+            }
+        }
+
         context("To address") {
             context("Valid ENS names - No wildcard") {
                 withData(
@@ -39,10 +55,25 @@ class EnsResolverIntegrationTest : FunSpec({
                             nameHash = "0x469fbad6482d86a40a35d188cb7f8256302a5d6c50e9071c4f4e9f7604b2cac8",
                             resolvedAddr = Address("0x231b0Ee14048e9dCcD1d247744d114a4EB5E8E63"),
                         ),
+                        // ENS test case, migrated to ENSv2. The other names here are not migrated.
                         EnsNameTestData(
-                            ensName = "vitalik.eth",
-                            nameHash = "0xee6c4522aab0003e8d14cd40a6af439055fd2577951148c14b6cea9a53475835",
-                            resolvedAddr = Address("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"),
+                            ensName = "integration-tests.eth",
+                            nameHash = "0xfcd5690f4fbdba216fb9c72549465dcc97b176487a5bf77de88a6da8c866827a",
+                            resolvedAddr = Address("0xeE9eeaAB0Bb7D9B969D701f6f8212609EDeA252E"),
+                        ),
+                    ),
+                ) {
+                    ensResolver.resolveAddress(it.ensName).send().unwrap() shouldBe it.resolvedAddr
+                }
+            }
+
+            context("Valid ENS names - Wildcard") {
+                withData(
+                    listOf(
+                        // ENS test case
+                        EnsNameTestData(
+                            ensName = "moo331.nft-owner.eth",
+                            resolvedAddr = Address("0x51050ec063d393217B436747617aD1C2285Aeeee"),
                         ),
                     ),
                 ) {
@@ -53,6 +84,16 @@ class EnsResolverIntegrationTest : FunSpec({
             context("Valid ENS names - Offchain") {
                 withData(
                     listOf(
+                        // ENS test case
+                        EnsNameTestData(
+                            ensName = "test.offchaindemo.eth",
+                            resolvedAddr = Address("0x779981590E7Ccc0CFAe8040Ce7151324747cDb97"),
+                        ),
+                        // ENS test case, a DNS name
+                        EnsNameTestData(
+                            ensName = "pokersback.com",
+                            resolvedAddr = Address("0x534631Bcf33BDb069fB20A93d2fdb9e4D4dD42CF"),
+                        ),
                         EnsNameTestData(
                             ensName = "1.offchainexample.eth",
                             resolvedAddr = Address("0x41563129cDbbD0c5D3e1c86cf9563926b243834d"),
@@ -73,6 +114,12 @@ class EnsResolverIntegrationTest : FunSpec({
                             key = "email",
                             resolvedRecord = "luc@ens.domains",
                         ),
+                        // ENS test case, migrated to ENSv2
+                        EnsNameTestData(
+                            ensName = "integration-tests.eth",
+                            key = "avatar",
+                            resolvedRecord = "https://raw.githubusercontent.com/ensdomains/resolution-tests/refs/heads/main/assets/avatar.svg",
+                        ),
                     ),
                 ) {
                     ensResolver.resolveText(it.ensName, it.key).send().unwrap() shouldBe it.resolvedRecord
@@ -86,6 +133,12 @@ class EnsResolverIntegrationTest : FunSpec({
                             ensName = "1.offchainexample.eth",
                             key = "email",
                             resolvedRecord = "nick@ens.domains",
+                        ),
+                        // ENS test case
+                        EnsNameTestData(
+                            ensName = "test.offchaindemo.eth",
+                            key = "description",
+                            resolvedRecord = "asdflkjasdflkjasdf",
                         ),
                     ),
                 ) {
@@ -102,6 +155,11 @@ class EnsResolverIntegrationTest : FunSpec({
                             ensName = "registrar.firefly.eth",
                             resolvedAddr = Address("0x6fC21092DA55B392b045eD78F4732bff3C580e2c"),
                         ),
+                        // ENS test case
+                        EnsNameTestData(
+                            ensName = "devrel.enslabs.eth",
+                            resolvedAddr = Address("0xeE9eeaAB0Bb7D9B969D701f6f8212609EDeA252E"),
+                        ),
                     ),
                 ) {
                     ensResolver.resolveEnsName(it.resolvedAddr).send().unwrap() shouldBe it.ensName
@@ -113,6 +171,11 @@ class EnsResolverIntegrationTest : FunSpec({
             context("Valid avatar - ENS to Avatar") {
                 withData(
                     listOf(
+                        // ENS test case, migrated to ENSv2
+                        EnsNameTestData(
+                            ensName = "integration-tests.eth",
+                            resolvedUri = "https://raw.githubusercontent.com/ensdomains/resolution-tests/refs/heads/main/assets/avatar.svg",
+                        ),
                         // HTTPS
                         EnsNameTestData(
                             ensName = "parishilton.eth",
@@ -189,6 +252,10 @@ class EnsResolverIntegrationTest : FunSpec({
                         EnsNameTestData(
                             ensName = "123.kriptalABC.ethereum",
                         ),
+                        // only ENS can register a name below its test name
+                        EnsNameTestData(
+                            ensName = "does-not-exist.integration-tests.eth",
+                        ),
                     ),
                 ) {
                     val resolveAddr = ensResolver.resolveAddress(it.ensName).send()
@@ -206,21 +273,13 @@ class EnsResolverIntegrationTest : FunSpec({
             }
 
             // Testing [EnsResolver.Error.UnsupportedSelector]
-            context("Unsupported selector") {
-                withData(
-                    listOf(
-                        EnsNameTestData(
-                            nameHash = "0x469fbad6482d86a40a35d188cb7f8256302a5d6c50e9071c4f4e9f7604b2cac8",
-                        ),
-                    ),
-                ) {
-                    // TODO: tests for other resolutions when mocking
-                    // address with invalid resolver (WETH token 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2 as resolver)
-                    val addr = Address("0x30c9223d9e3d23e0af1073a38e0834b055bf68ed")
-                    val resolveEns = ensResolver.resolveEnsName(addr).send()
-                    resolveEns.isFailure() shouldBe true
-                    resolveEns.unwrapError().shouldBeInstanceOf<EnsResolver.Error.UnsupportedSelector>()
-                }
+            test("Unsupported selector") {
+                // the resolver of addr.reverse only resolves names of addresses
+                val resolveText = ensResolver.resolveText("addr.reverse", key).send()
+                resolveText.isFailure() shouldBe true
+                val error = resolveText.unwrapError()
+                error.shouldBeInstanceOf<EnsResolver.Error.UnsupportedSelector>()
+                error.selector shouldBe "0x59d1d43c"
             }
 
             // Testing [EnsResolver.Error.IncorrectOwner]

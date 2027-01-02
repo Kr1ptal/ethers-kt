@@ -96,6 +96,26 @@ public class ExtendedResolver(
         data[0] as kotlin.String
     }
 
+    /**
+     * Call contract function
+     *
+     * Selector: `0xeea330f9`
+     *
+     * Signature:
+     * ```solidity
+     *     function getResolver(bytes name) external returns (address resolver, bool offchain);
+     * ```
+     */
+    public fun getResolver(name: Bytes): ReadFunctionCall<ExtendedResolver.GetResolverResult> = ReadFunctionCall(this.provider, this.address, FUNCTION_GET_RESOLVER.encodeCall(listOf<Any>(name))) {
+        val data = FUNCTION_GET_RESOLVER.decodeResponse(it)
+        ExtendedResolver.GetResolverResult(data[0] as io.ethers.core.types.Address, data[1] as kotlin.Boolean)
+    }
+
+    public data class GetResolverResult(
+        public val resolver: Address,
+        public val offchain: Boolean,
+    )
+
     public sealed class Error : CustomContractError()
 
     /**
@@ -146,10 +166,33 @@ public class ExtendedResolver(
         }
     }
 
+    /**
+     * Contract error
+     *
+     * Selector: `0x5fe9a5df`
+     *
+     * Signature:
+     * ```solidity
+     *     error UnreachableName(bytes name);
+     * ```
+     */
+    public data class UnreachableName(
+        public val name: Bytes,
+    ) : ExtendedResolver.Error() {
+        public companion object : CustomErrorFactory<UnreachableName> {
+            @JvmStatic
+            override val abi: AbiFunction =
+                AbiFunction("UnreachableName", listOf(AbiType.Bytes), emptyList())
+
+            @JvmStatic
+            override fun decode(`data`: List<Any>): UnreachableName = UnreachableName(data[0] as io.ethers.core.types.Bytes)
+        }
+    }
+
     public companion object {
         @JvmField
         public val ERRORS: List<CustomErrorFactory<out ExtendedResolver.Error>> =
-            listOf(OffchainLookup)
+            listOf(OffchainLookup, UnreachableName)
 
         @JvmField
         public val FUNCTION_NAME: AbiFunction =
@@ -170,6 +213,10 @@ public class ExtendedResolver(
         @JvmField
         public val FUNCTION_SUPPORTS_INTERFACE: AbiFunction =
             AbiFunction("supportsInterface", listOf(AbiType.FixedBytes(4)), listOf(AbiType.Bool))
+
+        @JvmField
+        public val FUNCTION_GET_RESOLVER: AbiFunction =
+            AbiFunction("getResolver", listOf(AbiType.Bytes), listOf(AbiType.Address, AbiType.Bool))
 
         init {
             CustomErrorFactoryResolver.addFactories(ERRORS)
