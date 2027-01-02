@@ -48,11 +48,17 @@ import io.ktor.client.HttpClient as KtorHttpClient
  * On Ethereum mainnet and Sepolia, names resolve through the
  * [Universal Resolver](https://docs.ens.domains/resolvers/universal), which finds names of both ENSv1 and ENSv2. On other
  * chains, and with a [registryAddress] other than the official registry of the chain, they resolve through the ENSv1
- * registry at that address.
+ * registry at that address, unless a Universal Resolver is passed explicitly.
+ *
+ * @param registryAddress address of the ENSv1 registry.
+ * @param universalResolverAddress address of the Universal Resolver, for example on a mainnet fork with another chain id.
+ * It has to cover the names of [registryAddress], which is used if there is no contract at the address. Null to always
+ * resolve through the registry.
  */
 class EnsResolver @JvmOverloads constructor(
     val provider: Middleware,
     private val registryAddress: Address,
+    universalResolverAddress: Address?,
     private val ccipLookupLimit: Int = 4,
     private val httpClient: KtorHttpClient = RpcClientConfig().client!!,
     private val cache: EnsNameCache = EnsNameCache(),
@@ -60,10 +66,27 @@ class EnsResolver @JvmOverloads constructor(
     private val LOG = getLogger()
     private val registryContract = EnsRegistry(provider, registryAddress)
 
-    // Null if names have to be resolved through the registry, because it is not the one the Universal Resolver covers.
-    private val universalResolver: UniversalResolver? = getUniversalResolverAddress(provider.chainId)
-        ?.takeIf { registryAddress == getRegistryAddress(provider.chainId) }
-        ?.let { UniversalResolver(provider, it) }
+    // null if names have to be resolved through the registry
+    private val universalResolver = universalResolverAddress?.let { UniversalResolver(provider, it) }
+
+    /**
+     * Uses the Universal Resolver if [registryAddress] is the official registry of a chain that has one.
+     */
+    @JvmOverloads
+    constructor(
+        provider: Middleware,
+        registryAddress: Address,
+        ccipLookupLimit: Int = 4,
+        httpClient: KtorHttpClient = RpcClientConfig().client!!,
+        cache: EnsNameCache = EnsNameCache(),
+    ) : this(
+        provider,
+        registryAddress,
+        getUniversalResolverAddress(provider.chainId).takeIf { registryAddress == getRegistryAddress(provider.chainId) },
+        ccipLookupLimit,
+        httpClient,
+        cache,
+    )
 
     @JvmOverloads
     constructor(

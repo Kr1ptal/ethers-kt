@@ -40,13 +40,27 @@ ethers-providers and ethers-abi, which it brings in transitively.
 
 ## How names are resolved
 
-| Chain and registry                                     | Resolved through                                |
-|--------------------------------------------------------|-------------------------------------------------|
-| Mainnet or Sepolia, with the official registry         | Universal Resolver (ENSv1 and ENSv2 names)      |
-| Any other chain, or a custom `registryAddress`         | The ENSv1 registry at that address              |
+| Chain and registry                              | Resolved through                           |
+|-------------------------------------------------|--------------------------------------------|
+| Mainnet or Sepolia, with the official registry  | Universal Resolver (ENSv1 and ENSv2 names) |
+| Any other chain, or a custom `registryAddress`  | The ENSv1 registry at that address         |
+| Any chain, with `universalResolverAddress` passed | The Universal Resolver at that address     |
+
+Pass `universalResolverAddress` on a mainnet fork with another chain id, or for your own ENS deployment:
+
+```kotlin
+val ens = EnsResolver(
+    provider,
+    registryAddress = Address("0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"),
+    universalResolverAddress = Address("0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe"),
+)
+```
+
+If there is no contract at the address of the Universal Resolver, e.g. on a fork of a block from before it was deployed,
+the registry is used instead. Pass `null` to always use the registry.
 
 The Universal Resolver needs one node call for an address or a text record, two for an offchain record, and two for a
-reverse lookup. On a fork of a block from before the Universal Resolver was deployed, the registry is used instead.
+reverse lookup.
 
 These failures describe a name without the requested record:
 
