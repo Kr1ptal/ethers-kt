@@ -34,11 +34,8 @@ class EnsResolverAccountTest : FunSpec({
     }
 
     test("a resolution failure keeps the typed ENS error") {
-        // the registry returns the zero address for the name and for its parent, so the walk up the tree
-        // bottoms out at the empty parent and reports UnknownResolver
-        val client = FakeJsonRpcClient()
-            .enqueue("eth_call", "\"${abiWord(Address.ZERO)}\"")
-            .enqueue("eth_call", "\"${abiWord(Address.ZERO)}\"")
+        // no names are served, so no resolver is registered for the name
+        val client = FakeJsonRpcClient().serveEnsNames(RESOLVER)
         val ens = EnsResolver(Provider(client, 1L))
 
         val result = ens.getBalance("nonexistent.eth", BlockId.LATEST).send()

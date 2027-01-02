@@ -112,7 +112,7 @@ class EnsMiddlewareBatchTest : FunSpec({
     }
 
     test("one unresolvable name fails the whole batch") {
-        // nonexistent.eth is not registered, so the registry reports no resolver for it or its parent
+        // nonexistent.eth is not registered, so the Universal Resolver finds no resolver for it
         val client = FakeJsonRpcClient()
             .serveEnsNames(RESOLVER, "vitalik.eth" to VITALIK)
         val middleware = EnsMiddleware(Provider(client, 1L))

@@ -23,6 +23,7 @@ kotlin {
         val commonTest by getting {
             dependencies {
                 implementation(libs.bundles.kotest)
+                implementation(libs.ktor.client.mock)
             }
         }
     }
